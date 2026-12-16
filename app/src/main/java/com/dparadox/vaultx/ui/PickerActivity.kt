@@ -89,7 +89,11 @@ class PickerActivity : AppCompatActivity() {
         }
         val clip = ClipData.newUri(contentResolver, "Vault X", uris.first())
         uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
-        val result = Intent().setData(uris.first()).setClipData(clip).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val result = Intent().apply {
+            data = uris.first()
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
         setResult(RESULT_OK, result)
         finish()
     }

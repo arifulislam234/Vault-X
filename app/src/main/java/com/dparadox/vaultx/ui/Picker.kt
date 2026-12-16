@@ -21,7 +21,7 @@ import java.io.File
  * screens run in "picker mode" (see PickerActivity). A tap on a file returns it to the other app.
  *
  * @param multiple the other app allows several files (EXTRA_ALLOW_MULTIPLE): taps select, then "Select" returns them
- * @param mimeTypes what the other app accepts (image/*, application/pdf, ...); empty = everything
+ * @param mimeTypes what the other app accepts (any image, application/pdf, ...); empty = everything
  */
 class PickerSession(
     val multiple: Boolean,

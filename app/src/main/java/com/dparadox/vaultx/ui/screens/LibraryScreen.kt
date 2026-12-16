@@ -35,6 +35,8 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.dparadox.vaultx.data.files.FileOps
 import com.dparadox.vaultx.ui.MainViewModel
+import com.dparadox.vaultx.ui.LocalPicker
+import com.dparadox.vaultx.ui.PickerBar
 import com.dparadox.vaultx.ui.openFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -154,6 +156,7 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
     var confirmDelete by remember { mutableStateOf(false) }
     var uploadPick by remember { mutableStateOf<List<File>?>(null) }
     val selecting = selected.isNotEmpty()
+    val picker = LocalPicker.current   // set when another app asked for a file
 
     val files by produceState(emptyList<File>(), key, tick) {
         loading = true
@@ -219,7 +222,11 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
             }
         )
     }, bottomBar = {
-        if (selecting) {
+        if (selecting && picker != null) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                PickerBar(selected.size, onSelect = { picker.pick(selectedFiles()) }, onCancel = { picker.cancel() }, modifier = Modifier.navigationBarsPadding().padding(12.dp))
+            }
+        } else if (selecting) {
             val sel = selectedFiles()
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             SelectionActionBar(
@@ -259,7 +266,7 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
                 }
             }
             if (loading || busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            val open: (File) -> Unit = { openFile(ctx, nav, it, files) }
+            val open: (File) -> Unit = { if (picker != null) { if (picker.multiple) toggle(it) else picker.pick(listOf(it)) } else openFile(ctx, nav, it, files) }
             when {
                 folderPath != null -> FileCollection(visible, spec, loading, selected, open, ::toggle)
                 tab == 0 -> FolderList(folders, loading, { openFolder = it.path }) { g ->

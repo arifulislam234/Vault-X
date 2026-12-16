@@ -171,6 +171,9 @@ fun AppRoot() {
         composable("stream") { StreamScreen(nav) }
         composable("cloudmedia") { CloudMediaScreen(nav) }
         composable("cache") { CacheCleanerScreen(nav) }
+        composable("apks") { ApkManagerScreen(nav) }
+        composable("pdftools") { PdfToolsScreen(nav) }
+        composable("compress") { CompressScreen(nav) }
     }
 }
 
@@ -184,15 +187,17 @@ fun MainScaffold(nav: NavController, main: MainViewModel) {
         NavTab("Share", Icons.Rounded.Share, Icons.Outlined.Share),
         NavTab("Tools", Icons.Rounded.Handyman, Icons.Outlined.Handyman)
     )
-    val tab = main.tab.coerceIn(0, tabs.lastIndex)
+    // Picker mode (another app asked for a file): Files tab only, no bottom bar, Back cancels
+    val picker = LocalPicker.current
+    val tab = if (picker != null) 0 else main.tab.coerceIn(0, tabs.lastIndex)
 
-    AutoUpdateCheck()
+    if (picker == null) AutoUpdateCheck()
 
     // Back on the home screen never closes the app straight away: buzz + ask first (no accidental close).
     // Declared before the tab screens so their own BackHandlers (folder up, clear selection) take priority.
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var confirmExit by remember { mutableStateOf(false) }
-    BackHandler(enabled = !confirmExit) { Feedback.exit(ctx); confirmExit = true }
+    BackHandler(enabled = !confirmExit) { if (picker != null) picker.cancel() else { Feedback.exit(ctx); confirmExit = true } }
     if (confirmExit) AlertDialog(
         onDismissRequest = { confirmExit = false },
         title = { Text("Exit Vault X?") },
@@ -214,7 +219,7 @@ fun MainScaffold(nav: NavController, main: MainViewModel) {
     // a different tab always starts with the bar visible
     LaunchedEffect(tab) { main.navScrolledAway = false }
     val keyboardUp = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
-    val barVisible = !main.navScrolledAway && !main.forceHideNav && !keyboardUp
+    val barVisible = picker == null && !main.navScrolledAway && !main.forceHideNav && !keyboardUp
     SideEffect { main.navShown = barVisible }
 
     Box(Modifier.fillMaxSize()) {

@@ -42,6 +42,8 @@ import com.dparadox.vaultx.data.files.FileKind
 import com.dparadox.vaultx.data.files.FileOps
 import com.dparadox.vaultx.data.files.SortMode
 import com.dparadox.vaultx.ui.MainViewModel
+import com.dparadox.vaultx.ui.LocalPicker
+import com.dparadox.vaultx.ui.PickerBar
 import com.dparadox.vaultx.ui.openFile
 import com.dparadox.vaultx.ui.components.*
 import com.dparadox.vaultx.ui.theme.*
@@ -77,6 +79,7 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
     val sl = remember { (ctx.applicationContext as com.dparadox.vaultx.VaultXApp).sl }
     var uploadPick by remember { mutableStateOf<List<File>?>(null) }
     val selecting = vm.selected.isNotEmpty()
+    val picker = LocalPicker.current   // set when another app asked for a file
 
     // While items are selected the floating bottom bar is hidden, so the action bar never overlaps it.
     LaunchedEffect(selecting) { main.forceHideNav = selecting }
@@ -90,8 +93,26 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
     }
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
 
+    // picker mode: hand the files back to the app that asked (Android/data files are copied to the cache first)
+    fun pickNow(files: List<File>) {
+        scope.launch {
+            val out = files.map { f ->
+                if (com.dparadox.vaultx.data.files.PrivilegedAccess.shouldUse(f)) runCatching { vm.pullToCache(f) }.getOrNull() ?: f else f
+            }
+            picker?.pick(out)
+        }
+    }
+    LaunchedEffect(picker) {
+        picker?.let { vm.message = if (it.multiple) "Tap files to select them, then press Select" else "Tap a file to choose it" }
+    }
+
     fun open(f: File) {
         if (f.isDirectory) { vm.go(f); return }
+        if (picker != null) {
+            if (!picker.accepts(f)) vm.message = "This app can't use this file type"
+            else if (picker.multiple) vm.toggle(f) else pickNow(listOf(f))
+            return
+        }
         vm.markOpened(f)
         if (com.dparadox.vaultx.data.files.PrivilegedAccess.shouldUse(f)) {
             // Android/data (Root / Shizuku): copy to the cache first, then open the copy
@@ -143,23 +164,27 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
                 )
                 Breadcrumbs(cur, vm)
                 if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (vm.items.isEmpty()) {
+                // picker mode shows folders and only the files the other app can use
+                val listItems = if (picker != null) vm.items.filter { it.isDirectory || picker.accepts(it) } else vm.items
+                val rowClick: (File) -> Unit = { f -> if (vm.selected.isNotEmpty() && (picker == null || !f.isDirectory)) vm.toggle(f) else open(f) }
+                val rowLong: (File) -> Unit = { f -> if (picker == null || (picker.multiple && !f.isDirectory)) vm.toggle(f) }
+                if (listItems.isEmpty()) {
                     Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Empty", color = MaterialTheme.colorScheme.outline) }
                 } else if (vm.grid) {
                     LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 120.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        gridItems(vm.items, key = { it.path }) { f -> GridCell(f, f.path in vm.selected, vm.selected.isNotEmpty(), { if (vm.selected.isNotEmpty()) vm.toggle(f) else open(f) }, { vm.toggle(f) }) }
+                        gridItems(listItems, key = { it.path }) { f -> GridCell(f, f.path in vm.selected, vm.selected.isNotEmpty(), { rowClick(f) }, { rowLong(f) }) }
                     }
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-                        items(vm.items, key = { it.path }) { f -> FileRow(f, f.path in vm.selected, vm.selected.isNotEmpty(), { if (vm.selected.isNotEmpty()) vm.toggle(f) else open(f) }, { vm.toggle(f) }) }
+                        items(listItems, key = { it.path }) { f -> FileRow(f, f.path in vm.selected, vm.selected.isNotEmpty(), { rowClick(f) }, { rowLong(f) }) }
                     }
                 }
             }
         }
 
         // FAB (new folder / file) + paste bar
-        if (cur != null && vm.selected.isEmpty()) {
+        if (cur != null && vm.selected.isEmpty() && picker == null) {
             val fabBottom by animateDpAsState(if (main.navShown) 112.dp else 16.dp, label = "fab")
             Column(Modifier.align(Alignment.BottomEnd).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = fabBottom), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (vm.clip.isNotEmpty()) {
@@ -176,8 +201,17 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
             }
         }
 
+        // Picker mode: Cancel / Select instead of the file actions
+        if (vm.selected.isNotEmpty() && picker != null) {
+            PickerBar(
+                vm.selected.size,
+                onSelect = { pickNow(vm.selectedFiles()) },
+                onCancel = { picker.cancel() },
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
+            )
+        }
         // Selection action bar
-        if (vm.selected.isNotEmpty()) {
+        if (vm.selected.isNotEmpty() && picker == null) {
             val sel = vm.selectedFiles()
             SelectionActionBar(
                 sel,

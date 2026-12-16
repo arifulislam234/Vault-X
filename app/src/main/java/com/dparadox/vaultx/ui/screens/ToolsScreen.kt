@@ -74,7 +74,11 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
                 ToolTile(Icons.Rounded.CleaningServices, VxColor.CatApks, "Cache cleaner", "All apps · Root / Shizuku", Modifier.weight(1f)) { nav.navigate("cache") }
-                Spacer(Modifier.weight(1f))
+                ToolTile(Icons.Rounded.Android, VxColor.CatApks, "APK manager", "Apps, extract, install", Modifier.weight(1f)) { nav.navigate("apks") }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
+                ToolTile(Icons.Rounded.PictureAsPdf, VxColor.CatDocs, "PDF tools", "Merge, split, images to PDF", Modifier.weight(1f)) { nav.navigate("pdftools") }
+                ToolTile(Icons.Rounded.Compress, VxColor.CatVideos, "Media compressor", "Shrink photos and videos", Modifier.weight(1f)) { nav.navigate("compress") }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
                 ToolTile(Icons.Rounded.PermMedia, VxColor.CatAudio, "Media library", "Videos, music, photos", Modifier.weight(1f)) { nav.navigate("media") }

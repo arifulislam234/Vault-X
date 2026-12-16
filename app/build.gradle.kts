@@ -13,8 +13,8 @@ android {
         applicationId = "com.dparadox.vaultx"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "0.1.22"
+        versionCode = 24
+        versionName = "0.1.23"
         // TDLib ships ~20 MB of native code per CPU type; keep only what phones need.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -94,6 +94,14 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.3.1")
     implementation("androidx.media3:media3-ui:1.3.1")
+    // Media compressor: video re-encoding (Transformer) and photo orientation (EXIF)
+    implementation("androidx.media3:media3-transformer:1.3.1")
+    implementation("androidx.media3:media3-effect:1.3.1")
+    implementation("androidx.media3:media3-common:1.3.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+
+    // PDF tools: merge / split that keep text and links (Apache 2.0)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("io.coil-kt:coil-video:2.6.0")

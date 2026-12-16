@@ -72,3 +72,10 @@
 # Shizuku is called through reflection (newProcess is private since API 13)
 -keep class rikka.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
+
+# PDF tools (PdfBox-Android) and the Media3 Transformer
+-dontwarn com.gemalto.jp2.**
+-dontwarn org.bouncycastle.**
+-dontwarn javax.xml.stream.**
+-keep class com.tom_roush.pdfbox.** { *; }
+-dontwarn androidx.media3.**

@@ -56,24 +56,28 @@ fun ConsoleScreen(nav: NavController, main: MainViewModel) {
         proc?.destroy(); url = null
         cmd = command
         lines.add("$ $command")
+        val cfPath = cf?.path ?: "/nonexistent/cloudflared"
         scope.launch(Dispatchers.IO) {
             try {
                 val pb = ProcessBuilder("sh", "-c", command).redirectErrorStream(true)
-                pb.environment()["CF"] = cf?.path ?: "/nonexistent/cloudflared"
+                pb.environment()["CF"] = cfPath
                 pb.environment()["HOME"] = ctx.filesDir.path
                 pb.environment()["TMPDIR"] = ctx.cacheDir.path
                 val p = pb.start()
-                proc = p
+                scope.launch(Dispatchers.Main) { proc = p }
                 p.inputStream.bufferedReader().forEachLine { l ->
-                    urlRegex.find(l)?.let { url = it.value }
-                    lines.add(l)
-                    if (lines.size > 2000 && lines.isNotEmpty()) lines.removeAt(0)
+                    // Snapshot state must only be touched on the main thread.
+                    scope.launch(Dispatchers.Main) {
+                        urlRegex.find(l)?.let { url = it.value }
+                        lines.add(l)
+                        if (lines.size > 2000 && lines.isNotEmpty()) lines.removeAt(0)
+                    }
                 }
-                lines.add("[exit ${p.waitFor()}]")
+                val exit = p.waitFor()
+                scope.launch(Dispatchers.Main) { lines.add("[exit $exit]"); proc = null }
             } catch (e: Exception) {
-                lines.add("[error] ${e.message}")
+                scope.launch(Dispatchers.Main) { lines.add("[error] ${e.message}"); proc = null }
             }
-            proc = null
         }
     }
 
@@ -81,7 +85,7 @@ fun ConsoleScreen(nav: NavController, main: MainViewModel) {
     fun warnIfClosed(portNum: Int) {
         scope.launch(Dispatchers.IO) {
             val open = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", portNum), 500); true } } catch (e: Exception) { false }
-            if (!open) lines.add("[warn] nothing listens on 127.0.0.1:$portNum, so the public URL will show 502. Create a link in the Share tab and use its port.")
+            if (!open) scope.launch(Dispatchers.Main) { lines.add("[warn] nothing listens on 127.0.0.1:$portNum, so the public URL will show 502. Create a link in the Share tab and use its port.") }
         }
     }
     val links by produceState(emptyList<ShareManager.LinkUi>()) { while (true) { value = sl.share.snapshot(); delay(1000) } }

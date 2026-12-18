@@ -18,10 +18,21 @@ object PrivilegedAccess {
 
     val enabled: Boolean get() = mode == ROOT || mode == SHIZUKU
 
+    /** System locations outside user storage: phone root "/" and the partitions under it. */
+    fun isSystemPath(f: File): Boolean {
+        val p = f.path.replace("//", "/")
+        if (p == "/") return true
+        // user storage is never a system path, even though it lives under /storage or /data/media
+        if (Regex("^/(storage/emulated/\\d+|sdcard|storage/self/primary|data/media/\\d+)(/.*)?$").matches(p)) return false
+        return listOf("/system", "/vendor", "/product", "/odm", "/apex", "/data", "/proc", "/sys", "/dev", "/etc", "/mnt", "/storage", "/linkerconfig", "/config", "/d", "/cache", "/metadata", "/persist", "/firmware")
+            .any { p == it || p.startsWith("$it/") }
+    }
+
     /** Folders that a normal all-files-access app cannot list on Android 11+. */
     fun isRestricted(f: File): Boolean {
         val p = f.path.replace("//", "/")
-        return Regex("^/(storage/emulated/\\d+|sdcard|storage/self/primary|data/media/\\d+)/Android/(data|obb)(/.*)?$").matches(p) ||
+        return isSystemPath(f) ||
+            Regex("^/(storage/emulated/\\d+|sdcard|storage/self/primary|data/media/\\d+)/Android/(data|obb)(/.*)?$").matches(p) ||
             p.contains("/Android/data/") || p.contains("/Android/obb/") || p.endsWith("/Android/data") || p.endsWith("/Android/obb")
     }
 
@@ -126,6 +137,7 @@ object PrivilegedAccess {
         override fun isFile() = !dir
         override fun exists() = true
         override fun canRead() = true
+        override fun canWrite() = !PrivilegedAccess.isSystemPath(this)
         override fun length() = len
         override fun lastModified() = mtime
         override fun listFiles(): Array<File>? = if (dir) PrivilegedAccess.list(this).toTypedArray() else null
@@ -140,6 +152,25 @@ object PrivilegedAccess {
             PFile(File(dir, p[3]).path, p[0].contains("directory"), p[1].toLongOrNull() ?: 0L, (p[2].toLongOrNull() ?: 0L) * 1000L)
         }.toList()
     }
+
+    /**
+     * Lists a system folder with a plain (unprivileged) shell. The rootfs and partitions like
+     * /system are world-readable, so this works read-only even when Root/Shizuku mode is off;
+     * truly locked folders (/data/...) simply return an empty list.
+     */
+    fun listPlain(dir: File): List<File> = runCatching {
+        val d = q(dir.path)
+        val p = ProcessBuilder("sh", "-c",
+            "cd $d 2>/dev/null && for f in * .[!.]* ..?*; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue; stat -L -c '%F|%s|%Y|%n' \"\$f\" 2>/dev/null; done; true"
+        ).redirectErrorStream(true).start()
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        out.lineSequence().mapNotNull { line ->
+            val parts = line.split('|', limit = 4)
+            if (parts.size < 4) return@mapNotNull null
+            PFile(File(dir, parts[3]).path, parts[0].contains("directory"), parts[1].toLongOrNull() ?: 0L, (parts[2].toLongOrNull() ?: 0L) * 1000L)
+        }.toList()
+    }.getOrDefault(emptyList())
 
     /** Copies a file or folder out of / into a restricted location. */
     fun copy(src: File, dst: File) {

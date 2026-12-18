@@ -29,6 +29,7 @@ class Settings(private val ctx: Context) {
         val targetsSeeded = booleanPreferencesKey("backup_targets_seeded")
         val theme = stringPreferencesKey("theme")
         val liquidGlass = booleanPreferencesKey("liquid_glass")
+        val uiStyle = stringPreferencesKey("ui_style")
         val privMode = stringPreferencesKey("priv_mode")
         val lock = booleanPreferencesKey("app_lock")
         val cfPath = stringPreferencesKey("cf_path")
@@ -103,6 +104,8 @@ class Settings(private val ctx: Context) {
     val targetsSeeded = f(K.targetsSeeded, false);      suspend fun setTargetsSeeded(v: Boolean) = p(K.targetsSeeded, v)
     val theme = f(K.theme, "system");                   suspend fun setTheme(v: String) = p(K.theme, v)
     val liquidGlass = f(K.liquidGlass, true);           suspend fun setLiquidGlass(v: Boolean) = p(K.liquidGlass, v)
+    /** Whole-app UI style key ("main", "purple_dark", ...). */
+    val uiStyle = f(K.uiStyle, "main");                suspend fun setUiStyle(v: String) = p(K.uiStyle, v)
     /** System file access for Android/data & Android/obb: "off", "root" or "shizuku". */
     val privMode = f(K.privMode, "off");                suspend fun setPrivMode(v: String) = p(K.privMode, v)
     val appLock = f(K.lock, false);                     suspend fun setAppLock(v: Boolean) = p(K.lock, v)

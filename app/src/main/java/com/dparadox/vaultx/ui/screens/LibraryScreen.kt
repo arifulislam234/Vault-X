@@ -180,6 +180,8 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
     var busy by remember { mutableStateOf(false) }
     var transfer by remember { mutableStateOf<Pair<Boolean, List<File>>?>(null) }   // (isMove, files) waiting for a target folder
     var renameFile by remember { mutableStateOf<File?>(null) }
+    var cloneApkFile by remember { mutableStateOf<File?>(null) }
+    var signApkFile by remember { mutableStateOf<File?>(null) }
     var infoFile by remember { mutableStateOf<File?>(null) }
     var extractToFile by remember { mutableStateOf<File?>(null) }
     var compressing by remember { mutableStateOf<List<File>?>(null) }
@@ -251,7 +253,9 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
                     onExtractHere = { f -> f.parentFile?.let { extractInto(f, it) } },
                     onExtractTo = { extractToFile = it },
                     onSendVia = { sendViaOtherApps(ctx, sel) },
-                    onSelectAll = { selected = visible.map { it.path }.toSet() }
+                    onSelectAll = { selected = visible.map { it.path }.toSet() },
+                    onCloneApk = { cloneApkFile = it },
+                    onSignApk = { signApkFile = it }
                 ),
                 Modifier.navigationBarsPadding().padding(12.dp)
             )
@@ -302,8 +306,10 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
             }
         }
     }
+    cloneApkFile?.let { f -> CloneApkDialog(CloneSource(f, false, f.nameWithoutExtension, null)) { cloneApkFile = null } }
+    signApkFile?.let { f -> SignApkDialog(f) { signApkFile = null } }
     renameFile?.let { f ->
-        InputDialog("Rename", f.name, { renameFile = null }) { name ->
+        InputDialog("Rename", f.name, { renameFile = null }, selectBaseName = !f.isDirectory) { name ->
             renameFile = null
             runOp("Renamed") {
                 val t = File(f.parentFile, name)

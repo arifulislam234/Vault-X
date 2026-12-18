@@ -374,7 +374,7 @@ fun DriveScreen(nav: NavController) {
         }
     }
     rename?.let { f ->
-        InputDialog("Rename", f.name, { rename = null }) { name ->
+        InputDialog("Rename", f.name, { rename = null }, selectBaseName = true) { name ->
             rename = null
             scope.launch { runCatching { drive.rename(f.id, name) }.onFailure { toast("Failed: ${it.message}") }; load() }
         }

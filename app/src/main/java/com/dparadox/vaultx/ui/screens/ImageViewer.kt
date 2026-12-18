@@ -16,6 +16,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -248,6 +250,49 @@ private fun ZoomableImage(f: File, rotation: Int, onTap: () -> Unit, onZoom: (Bo
     } else 1f
     val fitAnimated by animateFloatAsState(fit, label = "fit")
 
+    /**
+     * Clamp pan so the picture never leaves a gap at an edge, and stays
+     * centred while it is smaller than the viewport. Uses the real displayed
+     * size (ContentScale.Fit letterbox + rotation bounds), not the full box:
+     * the old box*(scale-1)/2 limit let letterboxed images slide into a corner.
+     */
+    fun clampOffset(o: Offset, s: Float): Offset {
+        if (s <= 1f || box.width <= 0f || box.height <= 0f) return Offset.Zero
+        val base = if (intrinsic.width > 0f && intrinsic.height > 0f) {
+            val r = minOf(box.width / intrinsic.width, box.height / intrinsic.height)
+            Size(intrinsic.width * r, intrinsic.height * r)
+        } else box
+        val w = base.width * s * fitAnimated
+        val h = base.height * s * fitAnimated
+        val rad = Math.toRadians(angle.toDouble())
+        val cos = kotlin.math.abs(kotlin.math.cos(rad)).toFloat()
+        val sin = kotlin.math.abs(kotlin.math.sin(rad)).toFloat()
+        val visualW = w * cos + h * sin
+        val visualH = w * sin + h * cos
+        val mx = maxOf(0f, (visualW - box.width) / 2f)
+        val my = maxOf(0f, (visualH - box.height) / 2f)
+        return Offset(o.x.coerceIn(-mx, mx), o.y.coerceIn(-my, my))
+    }
+
+    /**
+     * Zoom around a focal point. graphicsLayer scales around the box centre
+     * and then translates by [offset], so a content point q lands at
+     * centre + offset + scale*(q-centre). Keeping the point under
+     * [prevFocal] under [focal] after scaling by r = new/old gives:
+     *   offset' = focal - centre - r*(prevFocal - centre - offset)
+     * (one-finger pan is the r=1 case: offset' = offset + pan).
+     */
+    fun zoomAround(newScale: Float, focal: Offset, prevFocal: Offset = focal) {
+        val old = scale
+        val new = newScale.coerceIn(1f, 6f)
+        if (box.width <= 0f) { scale = new; offset = Offset.Zero; return }
+        val centre = Offset(box.width / 2f, box.height / 2f)
+        val r = if (old > 0f) new / old else 1f
+        val raw = focal - centre - (prevFocal - centre - offset) * r
+        scale = new
+        offset = clampOffset(raw, new)
+    }
+
     AsyncImage(
         model = f, contentDescription = null, contentScale = ContentScale.Fit,
         onSuccess = { s -> intrinsic = s.painter.intrinsicSize },
@@ -256,7 +301,10 @@ private fun ZoomableImage(f: File, rotation: Int, onTap: () -> Unit, onZoom: (Bo
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = { onTap() },
-                    onDoubleTap = { scale = if (scale > 1.01f) 1f else 2.5f; offset = Offset.Zero }
+                    onDoubleTap = { pos ->
+                        if (scale > 1.01f) { scale = 1f; offset = Offset.Zero }
+                        else zoomAround(2.5f, pos)
+                    }
                 )
             }
             .pointerInput(Unit) {
@@ -267,10 +315,14 @@ private fun ZoomableImage(f: File, rotation: Int, onTap: () -> Unit, onZoom: (Bo
                         val ev = awaitPointerEvent()
                         val zoom = ev.calculateZoom(); val pan = ev.calculatePan()
                         if (ev.changes.size > 1 || scale > 1f) {
-                            scale = (scale * zoom).coerceIn(1f, 6f)
-                            val mx = size.width * (scale - 1f) / 2f
-                            val my = size.height * (scale - 1f) / 2f
-                            offset = if (scale <= 1f) Offset.Zero else Offset((offset.x + pan.x).coerceIn(-mx, mx), (offset.y + pan.y).coerceIn(-my, my))
+                            // Zoom around the pinch centroid (not the centre /
+                            // corner): the point under the fingers stays there.
+                            val centroid = ev.calculateCentroid()
+                            if (centroid.isSpecified) {
+                                zoomAround(scale * zoom, centroid, centroid - pan)
+                            } else {
+                                zoomAround(scale * zoom, Offset(size.width / 2f, size.height / 2f))
+                            }
                             ev.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     } while (ev.changes.any { it.pressed })

@@ -44,7 +44,9 @@ internal class SelectionCallbacks(
     val onSendVia: () -> Unit,
     val onSelectAll: () -> Unit,
     /** Only set while the clipboard holds items and every selected entry is a folder: pastes into all of them. */
-    val onPaste: (() -> Unit)? = null
+    val onPaste: (() -> Unit)? = null,
+    val onCloneApk: ((File) -> Unit)? = null,
+    val onSignApk: ((File) -> Unit)? = null
 )
 
 /**
@@ -75,6 +77,10 @@ internal fun SelectionActionBar(sel: List<File>, cb: SelectionCallbacks, modifie
                         DropdownMenuItem(text = { Text("Favorite / unfavorite") }, onClick = { more = false; cb.onFavorite(single) })
                         if (FileOps.isArchive(single)) DropdownMenuItem(text = { Text("Extract here") }, onClick = { more = false; cb.onExtractHere(single) })
                         if (FileOps.isArchive(single)) DropdownMenuItem(text = { Text("Extract to…") }, onClick = { more = false; cb.onExtractTo(single) })
+                        if (single.isFile && single.extension.equals("apk", true)) {
+                            cb.onCloneApk?.let { clone -> DropdownMenuItem(text = { Text("Clone app") }, onClick = { more = false; clone(single) }) }
+                            cb.onSignApk?.let { sign -> DropdownMenuItem(text = { Text("Sign APK") }, onClick = { more = false; sign(single) }) }
+                        }
                     }
                 }
             }

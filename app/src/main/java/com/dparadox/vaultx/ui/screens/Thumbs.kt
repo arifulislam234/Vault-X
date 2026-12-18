@@ -40,6 +40,8 @@ import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
 import com.dparadox.vaultx.data.files.FileKind
 import com.dparadox.vaultx.data.files.FileOps
+import com.dparadox.vaultx.ui.theme.LocalUiStyle
+import com.dparadox.vaultx.ui.theme.UiStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -129,7 +131,7 @@ fun FileThumb(f: File, size: Int) {
         }
         FileKind.ARCHIVE -> Tile(Icons.Rounded.FolderZip, Color(0xFF55706A), m, size)
         FileKind.TEXT -> Tile(Icons.Rounded.Description, Color(0xFF5C6BC0), m, size)
-        FileKind.DIR -> Box(m, Alignment.Center) { Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size((size * 0.8f).dp)) }
+        FileKind.DIR -> Box(m, Alignment.Center) { Icon(Icons.Rounded.Folder, null, tint = if (LocalUiStyle.current == UiStyle.DUAL_PANE) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, modifier = Modifier.size((size * 0.8f).dp)) }
         else -> Tile(Icons.Rounded.InsertDriveFile, Color(0xFF78909C), m, size)
     }
 }

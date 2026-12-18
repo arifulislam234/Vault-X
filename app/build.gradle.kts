@@ -13,8 +13,8 @@ android {
         applicationId = "com.dparadox.vaultx"
         minSdk = 26
         targetSdk = 34
-        versionCode = 24
-        versionName = "0.1.23"
+        versionCode = 25
+        versionName = "0.2.0"
         // TDLib ships ~20 MB of native code per CPU type; keep only what phones need.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -62,6 +62,14 @@ android {
             )
         }
     }
+}
+
+// pdfbox-android pulls the old Bouncy Castle "jdk15to18" jars, which contain the same classes as the
+// "jdk18on" jars used by the APK signer. Keep only the newer set, otherwise the build fails with duplicate classes.
+configurations.all {
+    exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
+    exclude(group = "org.bouncycastle", module = "bcpkix-jdk15to18")
+    exclude(group = "org.bouncycastle", module = "bcutil-jdk15to18")
 }
 
 dependencies {
@@ -122,6 +130,12 @@ dependencies {
     // Shizuku: optional system file access (Android/data) without root
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+
+    // App clone + APK sign: binary manifest/resources.arsc rewrite (ARSCLib),
+    // V1/V2/V3 signing (AOSP apksig), self-signed cert generation (Bouncy Castle PKIX)
+    implementation("io.github.reandroid:ARSCLib:1.4.0")
+    implementation("com.android.tools.build:apksig:8.5.2")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
 
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")

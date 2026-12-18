@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,28 +35,61 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dparadox.vaultx.ui.theme.*
 
-/** Vault X black squircle logo mark with blue & white X strokes. */
+/** Set by the main scaffold in styles that have a navigation drawer. */
+val LocalOpenDrawer = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Vault X logo mark. Tile, both X strokes and rim follow the active UI style
+ * and appearance, so the logo recolors with the theme everywhere it appears.
+ */
 @Composable
 fun VxLogoMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
+    val style = LocalUiStyle.current
+    val dark = LocalVxDark.current
+    val amoled = LocalVxAmoled.current
+    // tile gradient, main stroke gradient, cross stroke gradient, rim
+    val (tile, mainStroke, crossStroke, rim) = when (style) {
+        UiStyle.PURPLE_DARK -> when {
+            amoled -> LogoColors(listOf(Color(0xFF0B0614), Color(0xFF1B0F33)), listOf(Color(0xFFE9E2FF), Color(0xFF9B7BFF)), listOf(Color(0xFFFFC7E3), Color(0xFFF06BA8)), Color(0xFF9B7BFF))
+            dark -> LogoColors(listOf(Color(0xFF241447), Color(0xFF120A2E)), listOf(Color(0xFFE9E2FF), Color(0xFF9B7BFF)), listOf(Color(0xFFFFC7E3), Color(0xFFF06BA8)), Color(0xFFB79CFF))
+            else -> LogoColors(listOf(Color(0xFFF3EFFF), Color(0xFFE0D4FF)), listOf(Color(0xFF7C4DFF), Color(0xFF4A1FB8)), listOf(Color(0xFFE91E8C), Color(0xFFB30F66)), Color(0xFF7C4DFF))
+        }
+        UiStyle.CYAN_PRO -> when {
+            amoled -> LogoColors(listOf(Color(0xFF00090C), Color(0xFF03222B)), listOf(Color(0xFF7DEBFF), Color(0xFF0FB5D8)), listOf(Color(0xFF9FF5E2), Color(0xFF12B886)), Color(0xFF0FB5D8))
+            dark -> LogoColors(listOf(Color(0xFF0A2E3D), Color(0xFF04141C)), listOf(Color(0xFF7DEBFF), Color(0xFF0FB5D8)), listOf(Color(0xFF9FF5E2), Color(0xFF12B886)), Color(0xFF2BD4F0))
+            else -> LogoColors(listOf(Color(0xFFE6FAFF), Color(0xFFC4F0FA)), listOf(Color(0xFF0091B8), Color(0xFF005F7A)), listOf(Color(0xFF0B9E7E), Color(0xFF066B54)), Color(0xFF0091B8))
+        }
+        UiStyle.DUAL_PANE -> when {
+            amoled -> LogoColors(listOf(Color(0xFF050505), Color(0xFF14161A)), listOf(Color(0xFFFFD98A), Color(0xFFF5A623)), listOf(Color(0xFF8FB8FF), Color(0xFF2F7BFF)), Color(0xFFF5A623))
+            dark -> LogoColors(listOf(Color(0xFF2A2E36), Color(0xFF171A20)), listOf(Color(0xFFFFD98A), Color(0xFFF5A623)), listOf(Color(0xFF8FB8FF), Color(0xFF2F7BFF)), Color(0xFFF5A623))
+            else -> LogoColors(listOf(Color(0xFFFFF6E0), Color(0xFFFFE9B8)), listOf(Color(0xFFD98A00), Color(0xFF9A5F00)), listOf(Color(0xFF2F7BFF), Color(0xFF1447D6)), Color(0xFFD98A00))
+        }
+        UiStyle.MAIN -> when {
+            amoled -> LogoColors(listOf(Color(0xFF000000), Color(0xFF0A0C12)), listOf(VxColor.PrimaryGlow, VxColor.Primary), listOf(Color.White, Color(0xFFC9D6FF)), VxColor.Primary)
+            dark -> LogoColors(listOf(Color(0xFF141A2E), Color(0xFF0A0C12)), listOf(VxColor.PrimaryGlow, VxColor.Primary), listOf(Color.White, Color(0xFFC9D6FF)), VxColor.PrimaryGlow)
+            else -> LogoColors(listOf(Color(0xFF1A2138), Color(0xFF0A0C12)), listOf(VxColor.PrimaryGlow, VxColor.Primary), listOf(Color.White, Color(0xFFC9D6FF)), VxColor.Primary)
+        }
+    }
     val radius = size * 0.30f
     Box(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(radius))
-            .background(Color(0xFF0A0C12)),
+            .background(Brush.linearGradient(tile))
+            .border(1.dp, rim.copy(alpha = 0.55f), RoundedCornerShape(radius)),
         contentAlignment = Alignment.Center
     ) {
         Canvas(Modifier.size(size * 0.48f)) {
             val stroke = this.size.minDimension * 0.22f
             drawLine(
-                brush = Brush.linearGradient(listOf(VxColor.PrimaryGlow, VxColor.Primary)),
+                brush = Brush.linearGradient(mainStroke),
                 start = Offset(0f, 0f),
                 end = Offset(this.size.width, this.size.height),
                 strokeWidth = stroke,
                 cap = StrokeCap.Round
             )
             drawLine(
-                color = Color.White,
+                brush = Brush.linearGradient(crossStroke),
                 start = Offset(this.size.width, 0f),
                 end = Offset(0f, this.size.height),
                 strokeWidth = stroke,
@@ -63,6 +99,13 @@ fun VxLogoMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
     }
 }
 
+private data class LogoColors(
+    val tile: List<Color>,
+    val mainStroke: List<Color>,
+    val crossStroke: List<Color>,
+    val rim: Color
+)
+
 /** Floating Liquid Glass top app bar matching the Vault X prototype. */
 @Composable
 fun VxTopAppBar(
@@ -71,18 +114,31 @@ fun VxTopAppBar(
     onSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(VxRadius.Card)
+    val style = LocalUiStyle.current
+    val alt = style != UiStyle.MAIN
+    val openDrawer = LocalOpenDrawer.current
+    val shape = RoundedCornerShape(when (style) {
+        UiStyle.DUAL_PANE -> 10.dp
+        UiStyle.CYAN_PRO -> 14.dp
+        UiStyle.PURPLE_DARK -> 20.dp
+        UiStyle.MAIN -> VxRadius.Card
+    })
     Row(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .padding(horizontal = VxSpace.md, vertical = VxSpace.sm)
             .height(64.dp)
-            .shadow(elevation = 10.dp, shape = shape, ambientColor = Color(0x281B2A5C), spotColor = Color(0x281B2A5C))
+            .then(if (alt && LocalVxDark.current) Modifier else Modifier.shadow(elevation = if (alt) 4.dp else 10.dp, shape = shape, ambientColor = Color(0x281B2A5C), spotColor = Color(0x281B2A5C)))
             .liquidGlassSurface(shape = shape, elevated = true)
             .padding(horizontal = VxSpace.md),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (alt && openDrawer != null) {
+            IconButton(onClick = openDrawer) {
+                Icon(Icons.Rounded.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurface)
+            }
+        }
         VxLogoMark(size = 40.dp)
         Spacer(Modifier.width(VxSpace.md))
         Column(Modifier.weight(1f)) {
@@ -141,7 +197,8 @@ fun VxSectionLabel(text: String, modifier: Modifier = Modifier, trailing: @Compo
         Text(
             text.uppercase(),
             style = VxOverline,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (LocalUiStyle.current != UiStyle.MAIN) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f)
         )
         trailing?.invoke()
@@ -156,10 +213,17 @@ fun VxCard(
     padding: Dp = VxSpace.lg,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(VxRadius.Card)
+    val style = LocalUiStyle.current
+    val alt = style != UiStyle.MAIN
+    val shape = RoundedCornerShape(when (style) {
+        UiStyle.DUAL_PANE -> 10.dp
+        UiStyle.CYAN_PRO -> 14.dp
+        UiStyle.PURPLE_DARK -> 20.dp
+        UiStyle.MAIN -> VxRadius.Card
+    })
     Column(
         modifier
-            .shadow(elevation = 6.dp, shape = shape, ambientColor = Color(0x181B2A5C), spotColor = Color(0x181B2A5C))
+            .then(if (alt && LocalVxDark.current) Modifier else Modifier.shadow(elevation = if (alt) 3.dp else 6.dp, shape = shape, ambientColor = Color(0x181B2A5C), spotColor = Color(0x181B2A5C)))
             .liquidGlassSurface(shape = shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(padding),
@@ -176,21 +240,45 @@ fun VxBadge(
     size: Dp = 44.dp,
     modifier: Modifier = Modifier
 ) {
-    val shape = RoundedCornerShape(size * 0.32f)
+    val style = LocalUiStyle.current
+    val alt = style != UiStyle.MAIN
+    val shape = when (style) {
+        UiStyle.DUAL_PANE -> RoundedCornerShape(size * 0.18f)
+        UiStyle.PURPLE_DARK -> CircleShape
+        UiStyle.CYAN_PRO -> RoundedCornerShape(size * 0.28f)
+        UiStyle.MAIN -> RoundedCornerShape(size * 0.32f)
+    }
     Box(
         modifier = modifier
             .size(size)
-            .shadow(elevation = 8.dp, shape = shape, ambientColor = baseColor.copy(alpha = 0.45f), spotColor = baseColor.copy(alpha = 0.45f))
+            .then(if (alt) Modifier else Modifier.shadow(elevation = 8.dp, shape = shape, ambientColor = baseColor.copy(alpha = 0.45f), spotColor = baseColor.copy(alpha = 0.45f)))
             .clip(shape)
-            .background(Brush.linearGradient(colors = listOf(lightColor, baseColor)))
+            .background(
+                if (alt) Brush.linearGradient(colors = listOf(baseColor.copy(alpha = 0.34f), baseColor.copy(alpha = 0.20f)))
+                else Brush.linearGradient(colors = listOf(lightColor, baseColor))
+            )
             .border(
                 width = 1.dp,
-                brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)),
+                brush = Brush.verticalGradient(
+                    listOf(
+                        if (LocalVxDark.current) Color.White.copy(alpha = 0.45f)
+                        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                        Color.Transparent
+                    )
+                ),
                 shape = shape
             ),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.52f))
+        Icon(
+            icon, contentDescription = null,
+            tint = when {
+                !alt -> Color.White
+                LocalVxDark.current -> lerp(baseColor, Color.White, 0.45f)
+                else -> lerp(baseColor, Color.Black, 0.22f)
+            },
+            modifier = Modifier.size(size * 0.52f)
+        )
     }
 }
 
@@ -233,21 +321,45 @@ fun VxListRow(
                 )
             }
         }
-        trailing?.let { Spacer(Modifier.width(VxSpace.sm)); it() }
+        if (trailing != null) {
+            Spacer(Modifier.width(VxSpace.sm)); trailing()
+        } else if (onClick != null && LocalUiStyle.current != UiStyle.MAIN) {
+            Spacer(Modifier.width(VxSpace.sm))
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
-/** Blue-to-violet hero card with specular shine and glow shadow. */
+/** Hero card; shape, glow and surface follow the UI style identity. */
 @Composable
 fun VxHeroCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(VxRadius.Hero)
+    val style = LocalUiStyle.current
+    val shape = RoundedCornerShape(
+        when (style) {
+            UiStyle.DUAL_PANE -> 12.dp
+            UiStyle.CYAN_PRO -> 16.dp
+            UiStyle.PURPLE_DARK -> 30.dp
+            UiStyle.MAIN -> VxRadius.Hero
+        }
+    )
+    val glow = when (style) {
+        UiStyle.DUAL_PANE -> Color(0xFF2F6BDB)
+        UiStyle.CYAN_PRO -> Color(0xFF0FB5D8)
+        UiStyle.PURPLE_DARK -> Color(0xFF9B7BFF)
+        UiStyle.MAIN -> VxColor.Primary
+    }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 16.dp, shape = shape, ambientColor = VxColor.Primary.copy(alpha = 0.45f), spotColor = VxColor.Primary.copy(alpha = 0.50f))
+            .shadow(
+                elevation = if (style == UiStyle.DUAL_PANE) 8.dp else 16.dp,
+                shape = shape,
+                ambientColor = glow.copy(alpha = 0.45f),
+                spotColor = glow.copy(alpha = 0.50f)
+            )
             .heroCardSurface(shape)
             .padding(VxSpace.xl),
         content = content
@@ -263,13 +375,31 @@ fun VxHeroSolidButton(
     modifier: Modifier = Modifier,
     stacked: Boolean = false
 ) {
-    val shape = RoundedCornerShape(VxRadius.Button)
+    val style = LocalUiStyle.current
+    val lightAlt = style != UiStyle.MAIN && !LocalVxDark.current
+    val shape = RoundedCornerShape(
+        when (style) {
+            UiStyle.DUAL_PANE -> 10.dp
+            UiStyle.CYAN_PRO -> 12.dp
+            UiStyle.PURPLE_DARK -> 18.dp
+            UiStyle.MAIN -> VxRadius.Button
+        }
+    )
     Surface(
         onClick = onClick,
         modifier = modifier.height(if (stacked) 68.dp else 48.dp),
         shape = shape,
-        color = Color.White,
-        contentColor = VxColor.PrimaryDeep
+        color = if (lightAlt) when (style) {
+            UiStyle.DUAL_PANE -> Color(0xFF2F6BDB)
+            UiStyle.CYAN_PRO -> Color(0xFF0782A0)
+            else -> Color(0xFF6B4FD8)
+        } else Color.White,
+        contentColor = if (lightAlt) Color.White else when (style) {
+            UiStyle.DUAL_PANE -> Color(0xFF2A3444)
+            UiStyle.CYAN_PRO -> Color(0xFF075E73)
+            UiStyle.PURPLE_DARK -> Color(0xFF3A2B63)
+            UiStyle.MAIN -> VxColor.PrimaryDeep
+        }
     ) {
         if (stacked) {
             Column(
@@ -302,15 +432,24 @@ fun VxHeroGlassButton(
     modifier: Modifier = Modifier,
     stacked: Boolean = false
 ) {
-    val shape = RoundedCornerShape(VxRadius.Button)
+    val style = LocalUiStyle.current
+    val fg = heroForeground()
+    val shape = RoundedCornerShape(
+        when (style) {
+            UiStyle.DUAL_PANE -> 10.dp
+            UiStyle.CYAN_PRO -> 12.dp
+            UiStyle.PURPLE_DARK -> 18.dp
+            UiStyle.MAIN -> VxRadius.Button
+        }
+    )
     Surface(
         onClick = onClick,
         modifier = modifier
             .height(if (stacked) 68.dp else 48.dp)
-            .border(1.dp, Color.White.copy(alpha = 0.28f), shape),
+            .border(1.dp, fg.copy(alpha = 0.30f), shape),
         shape = shape,
-        color = Color.White.copy(alpha = 0.18f),
-        contentColor = Color.White
+        color = fg.copy(alpha = 0.14f),
+        contentColor = fg
     ) {
         if (stacked) {
             Column(
@@ -343,10 +482,21 @@ fun VxPrimaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true
 ) {
-    val shape = RoundedCornerShape(VxRadius.Button)
+    val style = LocalUiStyle.current
+    val shape = RoundedCornerShape(when (style) {
+        UiStyle.DUAL_PANE -> 10.dp
+        UiStyle.CYAN_PRO -> 14.dp
+        UiStyle.PURPLE_DARK -> 20.dp
+        UiStyle.MAIN -> VxRadius.Button
+    })
     val brush = Brush.linearGradient(
-        if (enabled) listOf(VxColor.PrimaryGlow, VxColor.Primary)
-        else listOf(VxColor.Ink3.copy(alpha = 0.4f), VxColor.Ink3.copy(alpha = 0.4f))
+        when {
+            !enabled -> listOf(VxColor.Ink3.copy(alpha = 0.4f), VxColor.Ink3.copy(alpha = 0.4f))
+            style == UiStyle.DUAL_PANE -> listOf(Color(0xFF8FBCFF), Color(0xFF2F6BDB))
+            style == UiStyle.CYAN_PRO -> listOf(Color(0xFF38E1FF), Color(0xFF0FB5D8))
+            style == UiStyle.PURPLE_DARK -> listOf(Color(0xFFD8CCFF), Color(0xFFB79CFF))
+            else -> listOf(VxColor.PrimaryGlow, VxColor.Primary)
+        }
     )
     Box(
         modifier = modifier
@@ -359,8 +509,14 @@ fun VxPrimaryButton(
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            icon?.let { Icon(it, null, tint = Color.White, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp), color = Color.White, maxLines = 1)
+            val fg = when (style) {
+                UiStyle.DUAL_PANE -> Color.White
+                UiStyle.CYAN_PRO -> Color(0xFF032630)
+                UiStyle.PURPLE_DARK -> Color(0xFF2B1B4D)
+                UiStyle.MAIN -> Color.White
+            }
+            icon?.let { Icon(it, null, tint = fg, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
+            Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp), color = fg, maxLines = 1)
         }
     }
 }
@@ -384,8 +540,14 @@ fun VxSegmentedPill(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
+            val segStyle = LocalUiStyle.current
             val textColor by animateColorAsState(
-                if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                if (selected) (when (segStyle) {
+                    UiStyle.DUAL_PANE -> Color.White
+                    UiStyle.CYAN_PRO -> Color(0xFF032630)
+                    UiStyle.PURPLE_DARK -> Color(0xFF2B1B4D)
+                    UiStyle.MAIN -> Color.White
+                }) else MaterialTheme.colorScheme.onSurfaceVariant,
                 label = "seg_text"
             )
             Box(
@@ -394,8 +556,16 @@ fun VxSegmentedPill(
                     .height(40.dp)
                     .clip(innerShape)
                     .then(
-                        if (selected) Modifier.background(Brush.linearGradient(listOf(VxColor.PrimaryGlow, VxColor.Primary)))
-                        else Modifier
+                        if (selected) Modifier.background(
+                            Brush.linearGradient(
+                                when (segStyle) {
+                                    UiStyle.DUAL_PANE -> listOf(Color(0xFF8FBCFF), Color(0xFF2F6BDB))
+                                    UiStyle.CYAN_PRO -> listOf(Color(0xFF38E1FF), Color(0xFF0FB5D8))
+                                    UiStyle.PURPLE_DARK -> listOf(Color(0xFFD8CCFF), Color(0xFFB79CFF))
+                                    UiStyle.MAIN -> listOf(VxColor.PrimaryGlow, VxColor.Primary)
+                                }
+                            )
+                        ) else Modifier
                     )
                     .clickable { onSelect(index) },
                 contentAlignment = Alignment.Center

@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -18,6 +19,20 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Handyman
@@ -56,7 +71,10 @@ import androidx.navigation.navArgument
 import com.dparadox.vaultx.VaultXApp
 import com.dparadox.vaultx.data.files.FileKind
 import com.dparadox.vaultx.data.files.FileOps
+import com.dparadox.vaultx.ui.components.LocalOpenDrawer
+import com.dparadox.vaultx.ui.components.VxLogoMark
 import com.dparadox.vaultx.ui.screens.*
+import kotlinx.coroutines.launch
 import com.dparadox.vaultx.ui.theme.*
 import java.io.File
 
@@ -81,6 +99,12 @@ class MainViewModel(private val state: SavedStateHandle) : ViewModel() {
     var shareDraft: List<String>?
         get() = _draft.value
         set(v) { _draft.value = v; state["draft"] = v?.let { ArrayList(it) } }
+    /**
+     * One-shot action for the Files tab, set by the Purple/Cyan drawer (which lives outside FilesScreen):
+     * "dashboard", "recents", "search", "add", "places" or "path:<absolute path>".
+     * FilesScreen consumes it and resets it to null, so the same action can be sent again.
+     */
+    var pendingFilesAction by mutableStateOf<String?>(null)
 }
 
 object Nav {
@@ -218,10 +242,76 @@ fun MainScaffold(nav: NavController, main: MainViewModel) {
     }
     // a different tab always starts with the bar visible
     LaunchedEffect(tab) { main.navScrolledAway = false }
-    val keyboardUp = WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
+    // derivedStateOf: IME inset changes every animation frame; only the
+    // boolean flip may recompose, not every intermediate inset value.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val keyboardUp by remember(density, imeInsets) {
+        derivedStateOf { imeInsets.getBottom(density) > 0 }
+    }
     val barVisible = picker == null && !main.navScrolledAway && !main.forceHideNav && !keyboardUp
     SideEffect { main.navShown = barVisible }
 
+    val style = LocalUiStyle.current
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    // Drawer actions: switch to the Files tab AND tell FilesScreen what to do there
+    // (open a folder, recents, search, ...). Only switching the tab was the old bug:
+    // when Files was already open, tapping Home/Download/etc. visibly did nothing.
+    fun drawerFiles(action: String) {
+        main.pendingFilesAction = action
+        main.tab = 0
+        scope.launch { drawerState.close() }
+    }
+    fun drawerRoute(route: String) {
+        // navigate only after the drawer has closed, so the two animations don't fight
+        scope.launch { drawerState.close(); nav.navigate(route) }
+    }
+
+    if (style != UiStyle.MAIN && picker == null) {
+        ModalNavigationDrawer(
+            drawerState = drawerState,
+            drawerContent = {
+                if (style == UiStyle.CYAN_PRO) {
+                    CyanDrawer(
+                        onFiles = { drawerFiles(it) },
+                        onNetwork = { main.tab = 2; scope.launch { drawerState.close() } },
+                        onSettings = { drawerRoute("settings") },
+                        onClose = { scope.launch { drawerState.close() } }
+                    )
+                } else {
+                    PurpleDrawer(
+                        subtitle = if (style == UiStyle.DUAL_PANE) "Dual-Pane" else "Modern Purple Dark",
+                        tab = tab,
+                        onFiles = { drawerFiles(it) },
+                        onHistory = { drawerRoute("history") },
+                        onSettings = { drawerRoute("settings") }
+                    )
+                }
+            }
+        ) {
+            CompositionLocalProvider(LocalOpenDrawer provides { scope.launch { drawerState.open() } }) {
+                MainScaffoldContent(tab, connection, barVisible, tabs, nav, main)
+            }
+        }
+        // Declared after Body so it wins over the screens' own back handlers:
+        // back with the drawer open only closes the drawer (MP Manager order).
+        BackHandler(enabled = drawerState.isOpen) { scope.launch { drawerState.close() } }
+    } else {
+        MainScaffoldContent(tab, connection, barVisible, tabs, nav, main)
+    }
+}
+
+@Composable
+private fun MainScaffoldContent(
+    tab: Int,
+    connection: NestedScrollConnection,
+    barVisible: Boolean,
+    tabs: List<NavTab>,
+    nav: NavController,
+    main: MainViewModel
+) {
     Box(Modifier.fillMaxSize()) {
         // Active screen fills behind the floating bottom bar
         Box(Modifier.fillMaxSize().nestedScroll(connection)) {
@@ -259,18 +349,255 @@ fun MainScaffold(nav: NavController, main: MainViewModel) {
 }
 
 @Composable
+private fun PurpleDrawer(subtitle: String, tab: Int, onFiles: (String) -> Unit, onHistory: () -> Unit, onSettings: () -> Unit) {
+    val stat = remember {
+        runCatching {
+            val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
+            sf.totalBytes to sf.availableBytes
+        }.getOrDefault(0L to 0L)
+    }
+    val used = if (stat.first > 0) ((stat.first - stat.second).toFloat() / stat.first).coerceIn(0f, 1f) else 0f
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.width(300.dp)
+    ) {
+        Column(
+            Modifier.fillMaxHeight().verticalScrollCompat().padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                VxLogoMark(size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Vault X", style = MaterialTheme.typography.titleLarge)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            NavigationDrawerItem(
+                label = { Text("Files") },
+                icon = { Icon(Icons.Rounded.Folder, null) },
+                selected = tab == 0,
+                onClick = { onFiles("dashboard") }
+            )
+            NavigationDrawerItem(
+                label = { Text("Home") },
+                icon = { Icon(Icons.Rounded.Home, null) },
+                selected = false,
+                onClick = { onFiles("path:" + android.os.Environment.getExternalStorageDirectory().path) }
+            )
+            NavigationDrawerItem(
+                label = { Text("Recents") },
+                icon = { Icon(Icons.Rounded.History, null) },
+                selected = false,
+                onClick = { onFiles("recents") }
+            )
+            NavigationDrawerItem(
+                label = { Text("History") },
+                icon = { Icon(Icons.Rounded.History, null) },
+                selected = false,
+                onClick = onHistory
+            )
+            NavigationDrawerItem(
+                label = { Text("Settings") },
+                icon = { Icon(Icons.Rounded.Settings, null) },
+                selected = false,
+                onClick = onSettings
+            )
+            Spacer(Modifier.height(14.dp))
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Star, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Favorites", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onFiles("path:" + android.os.Environment.getExternalStorageDirectory().path + "/Download") }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Download, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp)); Text("Download", style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onFiles("path:" + android.os.Environment.getExternalStorageDirectory().path + "/Documents") }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Description, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.width(12.dp)); Text("Documents", style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("Devices", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(6.dp))
+            Text("Internal storage", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "${FileOps.formatSize(stat.first - stat.second)} / ${FileOps.formatSize(stat.first)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { used },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun CyanDrawer(onFiles: (String) -> Unit, onNetwork: () -> Unit, onSettings: () -> Unit, onClose: () -> Unit) {
+    val stat = remember {
+        runCatching {
+            val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
+            sf.totalBytes to sf.availableBytes
+        }.getOrDefault(0L to 0L)
+    }
+    val used = if (stat.first > 0) ((stat.first - stat.second).toFloat() / stat.first).coerceIn(0f, 1f) else 0f
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.width(310.dp)
+    ) {
+        Column(
+            Modifier.fillMaxHeight().verticalScrollCompat().padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        VxLogoMark(size = 44.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text("Vault X", style = MaterialTheme.typography.titleLarge)
+                            Text("Cyan Pro  ›", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { used },
+                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                    Text(
+                        "${FileOps.formatSize(stat.second)} free of ${FileOps.formatSize(stat.first)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CyanQuickAction(Icons.Rounded.Search, "Find files", Modifier.weight(1f)) { onFiles("search") }
+                CyanQuickAction(Icons.Rounded.Add, "Add", Modifier.weight(1f)) { onFiles("add") }
+                CyanQuickAction(Icons.Rounded.Home, "Start folder", Modifier.weight(1f)) { onFiles("path:" + android.os.Environment.getExternalStorageDirectory().path) }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("PLACES", style = VxOverline, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CyanPlace(Icons.Rounded.Storage, "Phone storage", "/storage/emulated/0") { onFiles("path:" + android.os.Environment.getExternalStorageDirectory().path) }
+            CyanPlace(Icons.Rounded.Shield, "Whole device", "From the top folder, /") { onFiles("path:/") }
+            CyanPlace(Icons.Rounded.Language, "Network", "Share and cloud tools") { onNetwork() }
+            Spacer(Modifier.height(14.dp))
+            Text("SAVED PLACES", style = VxOverline, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CyanPlace(Icons.Rounded.Bookmark, "Download", "/storage/emulated/0/Download") { onFiles("path:" + android.os.Environment.getExternalStorageDirectory().path + "/Download") }
+            CyanPlace(Icons.Rounded.Edit, "Manage saved places", "Favorites") { onFiles("places") }
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                CyanQuickAction(Icons.Rounded.Settings, "Settings", Modifier.weight(1f), onSettings)
+                CyanQuickAction(Icons.Rounded.Close, "Close", Modifier.weight(1f), onClose)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CyanQuickAction(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = modifier.height(76.dp)
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(8.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.height(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun CyanPlace(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun Modifier.verticalScrollCompat(): Modifier =
+    this.then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))
+
+@Composable
 private fun VxFloatingBottomBar(
     tabs: List<NavTab>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit
 ) {
-    val barShape = RoundedCornerShape(VxRadius.Hero)
-    val pillShape = RoundedCornerShape(VxRadius.Tile)
+    val style = LocalUiStyle.current
+    val alt = style != UiStyle.MAIN
+    val barShape = RoundedCornerShape(when (style) {
+        UiStyle.DUAL_PANE -> 12.dp
+        UiStyle.CYAN_PRO -> 18.dp
+        UiStyle.PURPLE_DARK -> 24.dp
+        UiStyle.MAIN -> VxRadius.Hero
+    })
+    val pillShape = RoundedCornerShape(when (style) {
+        UiStyle.DUAL_PANE -> 10.dp
+        UiStyle.CYAN_PRO -> 14.dp
+        UiStyle.PURPLE_DARK -> 18.dp
+        UiStyle.MAIN -> VxRadius.Tile
+    })
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(72.dp)
-            .shadow(16.dp, barShape, ambientColor = Color(0x301B2A5C), spotColor = Color(0x301B2A5C))
+            .then(if (alt) Modifier else Modifier.shadow(16.dp, barShape, ambientColor = Color(0x301B2A5C), spotColor = Color(0x301B2A5C)))
             .liquidGlassSurface(shape = barShape, elevated = true)
             .padding(VxSpace.sm),
         verticalAlignment = Alignment.CenterVertically,
@@ -285,8 +612,16 @@ private fun VxFloatingBottomBar(
                     .animateContentSize(spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
                     .clip(pillShape)
                     .then(
-                        if (selected) Modifier.background(Brush.linearGradient(listOf(VxColor.PrimaryGlow, VxColor.Primary)))
-                        else Modifier
+                        if (selected) Modifier.background(
+                            Brush.linearGradient(
+                                when (style) {
+                                    UiStyle.DUAL_PANE -> listOf(Color(0xFF8FBCFF), Color(0xFF2F6BDB))
+                                    UiStyle.CYAN_PRO -> listOf(Color(0xFF38E1FF), Color(0xFF0FB5D8))
+                                    UiStyle.PURPLE_DARK -> listOf(Color(0xFFD8CCFF), Color(0xFFB79CFF))
+                                    UiStyle.MAIN -> listOf(VxColor.PrimaryGlow, VxColor.Primary)
+                                }
+                            )
+                        ) else Modifier
                     )
                     .clickable { onSelect(index) },
                 contentAlignment = Alignment.Center
@@ -299,7 +634,12 @@ private fun VxFloatingBottomBar(
                     Icon(
                         imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                         contentDescription = item.label,
-                        tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (selected) (when (style) {
+                            UiStyle.DUAL_PANE -> Color.White
+                            UiStyle.CYAN_PRO -> Color(0xFF032630)
+                            UiStyle.PURPLE_DARK -> Color(0xFF2B1B4D)
+                            UiStyle.MAIN -> Color.White
+                        }) else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
                     )
                     if (selected) {
@@ -307,7 +647,12 @@ private fun VxFloatingBottomBar(
                         Text(
                             item.label,
                             style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.ExtraBold),
-                            color = Color.White,
+                            color = when (style) {
+                                UiStyle.DUAL_PANE -> Color.White
+                            UiStyle.CYAN_PRO -> Color(0xFF032630)
+                                UiStyle.PURPLE_DARK -> Color(0xFF2B1B4D)
+                                UiStyle.MAIN -> Color.White
+                            },
                             maxLines = 1
                         )
                     }

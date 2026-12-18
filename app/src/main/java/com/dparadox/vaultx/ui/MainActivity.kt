@@ -39,6 +39,7 @@ import com.dparadox.vaultx.VaultXApp
 import com.dparadox.vaultx.ui.screens.PrivacyAgreeScreen
 import androidx.compose.ui.graphics.Color
 import com.dparadox.vaultx.ui.theme.LiquidGlassBackdrop
+import com.dparadox.vaultx.ui.theme.UiStyle
 import com.dparadox.vaultx.ui.theme.VaultXTheme
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -61,9 +62,12 @@ class MainActivity : AppCompatActivity() {
         setContent {
             val mode by sl.settings.theme.collectAsState("system")
             val liquidGlass by sl.settings.liquidGlass.collectAsState(true)
-            VaultXTheme(mode, liquidGlass) {
-                LiquidGlassBackdrop(enabled = liquidGlass) {
-                Surface(Modifier.fillMaxSize(), color = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+            val uiStyle by sl.settings.uiStyle.collectAsState("main")
+            val style = UiStyle.fromKey(uiStyle)
+            val glassOn = liquidGlass
+            VaultXTheme(mode, liquidGlass, style) {
+                LiquidGlassBackdrop(enabled = glassOn) {
+                Surface(Modifier.fillMaxSize(), color = if (glassOn) Color.Transparent else MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
                     val accepted by sl.settings.termsAccepted.collectAsState(null)
                     val scope = rememberCoroutineScope()
                     if (locked) LockScreen { authenticate() } else when (accepted) {
@@ -134,6 +138,8 @@ fun CrashReportDialog() {
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        com.dparadox.vaultx.ui.components.VxLogoMark(size = 72.dp)
+        Spacer(Modifier.height(16.dp))
         Text("🔒", style = MaterialTheme.typography.displayLarge)
         Spacer(Modifier.height(12.dp))
         Text("Vault X is locked", style = MaterialTheme.typography.titleLarge)

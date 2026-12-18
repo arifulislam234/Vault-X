@@ -79,3 +79,10 @@
 -dontwarn javax.xml.stream.**
 -keep class com.tom_roush.pdfbox.** { *; }
 -dontwarn androidx.media3.**
+
+# App clone + APK sign libraries
+-keep class com.reandroid.** { *; }
+-keep class com.android.apksig.** { *; }
+-keep class org.bouncycastle.** { *; }
+-dontwarn com.reandroid.**
+-dontwarn com.android.apksig.**

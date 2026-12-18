@@ -23,6 +23,8 @@ import androidx.navigation.NavController
 import com.dparadox.vaultx.data.files.FileOps
 import com.dparadox.vaultx.data.files.ZipTools
 import com.dparadox.vaultx.ui.openFile
+import com.dparadox.vaultx.ui.theme.LocalUiStyle
+import com.dparadox.vaultx.ui.theme.UiStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,7 +36,7 @@ import java.util.Locale
 private sealed interface ZipAction {
     data class CopyTo(val paths: List<String>) : ZipAction
     data class MoveTo(val paths: List<String>) : ZipAction
-    data class Rename(val path: String) : ZipAction
+    data class Rename(val path: String, val isDir: Boolean = false) : ZipAction
 }
 
 /** Browse a ZIP without extracting it: open files, copy/move out, rename inside the zip. */
@@ -107,7 +109,7 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
                         IconButton({ selected = nodes.map { it.path }.toSet() }) { Icon(Icons.Rounded.SelectAll, "Select all") }
                         IconButton({ action = ZipAction.CopyTo(selected.toList()) }) { Icon(Icons.Rounded.ContentCopy, "Copy to…") }
                         IconButton({ action = ZipAction.MoveTo(selected.toList()) }) { Icon(Icons.Rounded.DriveFileMove, "Move to…") }
-                        if (selected.size == 1) IconButton({ action = ZipAction.Rename(selected.first()) }) { Icon(Icons.Rounded.DriveFileRenameOutline, "Rename") }
+                        if (selected.size == 1) IconButton({ action = ZipAction.Rename(selected.first(), nodes.firstOrNull { it.path == selected.first() }?.isDir == true) }) { Icon(Icons.Rounded.DriveFileRenameOutline, "Rename") }
                         IconButton({ deleting = selected.toList() }) { Icon(Icons.Rounded.Delete, "Delete") }
                     }
                 }
@@ -118,6 +120,14 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
             if (busy || entries == null) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (entries != null && nodes.isEmpty()) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Empty", color = MaterialTheme.colorScheme.outline) }
+            }
+            if (LocalUiStyle.current == UiStyle.CYAN_PRO) {
+                Text(
+                    "Archive",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)
+                )
             }
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                 items(nodes, key = { it.path }) { n ->
@@ -135,9 +145,26 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
                         ),
                         headlineContent = { Text(n.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = {
-                            Text(if (n.isDir) "Folder" else "${FileOps.formatSize(n.size)} • ${if (n.time > 0) fmt.format(Date(n.time)) else ""}")
+                            Text(
+                                if (LocalUiStyle.current == UiStyle.CYAN_PRO) {
+                                    if (n.isDir) (if (n.time > 0) fmt.format(Date(n.time)) else "Folder")
+                                    else "${if (n.time > 0) fmt.format(Date(n.time)) else ""}   ${FileOps.formatSize(n.size)}"
+                                } else if (n.isDir) "Folder"
+                                else "${FileOps.formatSize(n.size)} • ${if (n.time > 0) fmt.format(Date(n.time)) else ""}"
+                            )
                         },
-                        leadingContent = { Icon(if (n.isDir) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, null) },
+                        leadingContent = {
+                            Icon(
+                                if (n.isDir) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, null,
+                                tint = when {
+                                    !n.isDir -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    LocalUiStyle.current == UiStyle.DUAL_PANE -> MaterialTheme.colorScheme.tertiary
+                                    LocalUiStyle.current == UiStyle.CYAN_PRO -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(36.dp)
+                            )
+                        },
                         trailingContent = { if (selected.isNotEmpty()) Checkbox(sel, null) },
                         colors = ListItemDefaults.colors(containerColor = if (sel) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
                     )
@@ -168,7 +195,7 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
                 ZipTools.remove(zip, a.paths) // only reached if extraction succeeded
             }
         }
-        is ZipAction.Rename -> InputDialog("Rename inside zip", a.path.substringAfterLast('/'), { action = null }) { name ->
+        is ZipAction.Rename -> InputDialog("Rename inside zip", a.path.substringAfterLast('/'), { action = null }, selectBaseName = !a.isDir) { name ->
             action = null
             work("Renamed") { ZipTools.rename(zip, a.path, name) }
         }

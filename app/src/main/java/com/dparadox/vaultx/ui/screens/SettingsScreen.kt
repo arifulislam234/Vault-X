@@ -5,18 +5,33 @@ package com.dparadox.vaultx.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SystemUpdate
 import android.os.Environment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -29,8 +44,48 @@ import kotlinx.coroutines.launch
 
 @Composable
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    com.dparadox.vaultx.ui.components.VxSectionLabel(title)
+    val alt = com.dparadox.vaultx.ui.theme.LocalUiStyle.current != com.dparadox.vaultx.ui.theme.UiStyle.MAIN
+    if (alt) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val (icon, rawTint) = sectionIcon(title)
+            // Pastel tints read well on dark; deepen them on light appearances.
+            val tint = if (com.dparadox.vaultx.ui.theme.LocalVxDark.current) rawTint
+                else androidx.compose.ui.graphics.lerp(rawTint, Color.Black, 0.42f)
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = 0.22f)),
+                contentAlignment = Alignment.Center
+            ) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        }
+    } else {
+        com.dparadox.vaultx.ui.components.VxSectionLabel(title)
+    }
     com.dparadox.vaultx.ui.components.VxCard(Modifier.fillMaxWidth()) { Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
+}
+
+private fun sectionIcon(title: String): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color> = when {
+    title.contains("Theme") || title.contains("UI") ->
+        Icons.Rounded.Palette to Color(0xFFCDBDFF)
+    title.contains("Telegram") ->
+        Icons.Rounded.Send to Color(0xFF9FD8FF)
+    title.contains("domain", true) || title.contains("Share") ->
+        Icons.Rounded.Language to Color(0xFF8FE3C0)
+    title.contains("backup", true) || title.contains("Big files") ->
+        Icons.Rounded.Backup to Color(0xFFFFC98F)
+    title.contains("Recycle") ->
+        Icons.Rounded.Delete to Color(0xFFFFB4AB)
+    title.contains("System") || title.contains("Encrypted") || title.contains("Security") ->
+        Icons.Rounded.Shield to Color(0xFFF2B8D8)
+    title.contains("picker", true) ->
+        Icons.Rounded.FolderOpen to Color(0xFFFFE08F)
+    title.contains("update", true) ->
+        Icons.Rounded.SystemUpdate to Color(0xFF9FD8FF)
+    else ->
+        Icons.Rounded.Info to Color(0xFFB9B0CC)
 }
 
 @Composable
@@ -47,6 +102,7 @@ fun SettingsScreen(nav: NavController) {
 
     val theme by s.theme.collectAsState("system")
     val liquidGlass by s.liquidGlass.collectAsState(true)
+    val uiStyleKey by s.uiStyle.collectAsState("main")
     val wifi by s.wifiOnly.collectAsState(true)
     val charging by s.chargingOnly.collectAsState(false)
     val backupOn by s.backupEnabled.collectAsState(false)
@@ -101,6 +157,47 @@ fun SettingsScreen(nav: NavController) {
             Column {
                 Text("Settings", style = MaterialTheme.typography.headlineSmall)
                 Text("Telegram, appearance, security and storage", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+
+        Section("UI Style") {
+            Text(
+                "Choose the whole-app look. The app restarts after you pick a style, and every screen opens in the new UI. Light / Dark / AMOLED and Liquid Glass below work in every style. All features stay the same.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            com.dparadox.vaultx.ui.theme.UiStyle.values().forEach { style ->
+                val selected = uiStyleKey == style.key
+                Row(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHigh
+                        )
+                        .clickable(enabled = !selected) {
+                            scope.launch {
+                                s.setUiStyle(style.key)
+                                Toast.makeText(ctx, "Restarting in ${style.label}…", Toast.LENGTH_SHORT).show()
+                                kotlinx.coroutines.delay(350)
+                                ctx.findActivity()?.recreate()
+                            }
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = selected, onClick = null)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(style.label, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            style.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (selected) Text("Current", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
 
@@ -391,8 +488,14 @@ fun SettingsScreen(nav: NavController) {
         Section("Help & about") {
             Button({ nav.navigate("help") }, Modifier.fillMaxWidth()) { Text("How to use Vault X") }
             OutlinedButton({ nav.navigate("privacy") }, Modifier.fillMaxWidth()) { Text("Privacy policy & terms") }
-            Text("Vault X $versionName", style = MaterialTheme.typography.titleSmall)
-            Text("Developer: D.Paradox")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                com.dparadox.vaultx.ui.components.VxLogoMark(size = 40.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Vault X $versionName", style = MaterialTheme.typography.titleSmall)
+                    Text("Developer: D.Paradox")
+                }
+            }
             OutlinedButton({ openUrl("https://t.me/paradoxical_store") }, Modifier.fillMaxWidth()) { Text("Official Telegram channel") }
             Text("t.me/paradoxical_store", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
             OutlinedButton({ openUrl("https://t.me/Parad0x1905006") }, Modifier.fillMaxWidth()) { Text("Developer on Telegram") }

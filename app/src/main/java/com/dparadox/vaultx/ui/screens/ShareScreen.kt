@@ -38,6 +38,7 @@ import com.dparadox.vaultx.share.ShareManager
 import com.dparadox.vaultx.ui.MainViewModel
 import com.dparadox.vaultx.ui.components.*
 import com.dparadox.vaultx.ui.theme.VxColor
+import com.dparadox.vaultx.ui.theme.heroForeground
 import com.dparadox.vaultx.ui.theme.VxOverline
 import com.dparadox.vaultx.ui.theme.VxRadius
 import com.dparadox.vaultx.ui.theme.VxSpace
@@ -263,26 +264,27 @@ private fun ShareHero(
     onFtp: () -> Unit,
     onHelp: () -> Unit
 ) {
+    val heroFg = heroForeground()
     VxHeroCard {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {
-                Text("ACTIVE LINKS", style = VxOverline, color = Color.White.copy(alpha = 0.78f))
-                Text(links.toString(), style = MaterialTheme.typography.displaySmall, color = Color.White)
+                Text("ACTIVE LINKS", style = VxOverline, color = heroFg.copy(alpha = 0.78f))
+                Text(links.toString(), style = MaterialTheme.typography.displaySmall, color = heroFg)
             }
             Row(
                 Modifier
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.18f))
-                    .border(1.dp, Color.White.copy(alpha = 0.28f), CircleShape)
+                    .background(heroFg.copy(alpha = 0.18f))
+                    .border(1.dp, heroFg.copy(alpha = 0.28f), CircleShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(7.dp).clip(CircleShape).background(if (links > 0) VxColor.Success else Color.White.copy(alpha = 0.65f)))
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if (links > 0) VxColor.Success else heroFg.copy(alpha = 0.65f)))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     if (links > 0) "Tunnel online" else "Ready",
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White
+                    color = heroFg
                 )
             }
         }
@@ -309,18 +311,19 @@ private fun ShareHero(
 
 @Composable
 private fun HeroStatTile(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String, modifier: Modifier = Modifier) {
+    val heroFg = heroForeground()
     Column(
         modifier
             .clip(RoundedCornerShape(VxRadius.Button))
-            .background(Color.White.copy(alpha = 0.14f))
-            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(VxRadius.Button))
+            .background(heroFg.copy(alpha = 0.14f))
+            .border(1.dp, heroFg.copy(alpha = 0.20f), RoundedCornerShape(VxRadius.Button))
             .padding(VxSpace.md)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, null, tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.size(15.dp))
-            Text(label, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.78f), maxLines = 1)
+            Icon(icon, null, tint = heroFg.copy(alpha = 0.78f), modifier = Modifier.size(15.dp))
+            Text(label, style = MaterialTheme.typography.bodySmall, color = heroFg.copy(alpha = 0.78f), maxLines = 1)
         }
         Spacer(Modifier.height(4.dp))
-        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), color = Color.White, maxLines = 1)
+        Text(value, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold), color = heroFg, maxLines = 1)
     }
 }

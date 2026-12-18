@@ -60,6 +60,8 @@ fun ApkManagerScreen(nav: NavController) {
     var files by remember { mutableStateOf<List<ApkFile>?>(null) }
     var busy by remember { mutableStateOf(false) }
     var confirmUninstall by remember { mutableStateOf<InstalledApp?>(null) }
+    var cloneSource by remember { mutableStateOf<CloneSource?>(null) }
+    var signTarget by remember { mutableStateOf<java.io.File?>(null) }
     val snack = remember { SnackbarHostState() }
 
     // also refreshes the list after coming back from the uninstall / install screen
@@ -159,6 +161,10 @@ fun ApkManagerScreen(nav: NavController) {
                                                     busy = false
                                                 }
                                             })
+                                            DropdownMenuItem(text = { Text("Clone app") }, onClick = {
+                                                menu = false
+                                                cloneSource = CloneSource(java.io.File(a.apkPaths.first()), a.split, a.label, a.pkg)
+                                            })
                                             if (!a.system) DropdownMenuItem(text = { Text("Uninstall", color = MaterialTheme.colorScheme.error) }, onClick = { menu = false; confirmUninstall = a })
                                         }
                                     }
@@ -197,6 +203,11 @@ fun ApkManagerScreen(nav: NavController) {
                                                 menu = false
                                                 ApkManager.install(ctx, a.file)?.let { say(it) }
                                             })
+                                            DropdownMenuItem(text = { Text("Clone app") }, onClick = {
+                                                menu = false
+                                                cloneSource = CloneSource(a.file, false, a.label, a.pkg)
+                                            })
+                                            DropdownMenuItem(text = { Text("Sign APK") }, onClick = { menu = false; signTarget = a.file })
                                             DropdownMenuItem(text = { Text("Share APK") }, onClick = { menu = false; runCatching { ApkManager.share(ctx, a.file) }.onFailure { say("Failed: ${it.message}") } })
                                             if (a.installedVersion != null && a.pkg != null) DropdownMenuItem(text = { Text("App info") }, onClick = { menu = false; ApkManager.appInfo(ctx, a.pkg) })
                                         }
@@ -209,6 +220,9 @@ fun ApkManagerScreen(nav: NavController) {
             }
         }
     }
+
+    cloneSource?.let { src -> CloneApkDialog(src) { cloneSource = null } }
+    signTarget?.let { f -> SignApkDialog(f) { signTarget = null } }
 
     confirmUninstall?.let { a ->
         AlertDialog(

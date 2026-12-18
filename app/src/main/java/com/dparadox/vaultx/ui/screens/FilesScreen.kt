@@ -26,13 +26,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -48,6 +54,7 @@ import com.dparadox.vaultx.ui.openFile
 import com.dparadox.vaultx.ui.components.*
 import com.dparadox.vaultx.ui.theme.*
 import java.io.File
+import java.text.BreakIterator
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,22 +81,85 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
     var menu by remember { mutableStateOf(false) }
     var sortMenu by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
+    var showRecents by remember { mutableStateOf(false) }
+    var managePlaces by remember { mutableStateOf(false) }
+    val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(searching) { if (searching) runCatching { searchFocus.requestFocus() } }
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val sl = remember { (ctx.applicationContext as com.dparadox.vaultx.VaultXApp).sl }
     var uploadPick by remember { mutableStateOf<List<File>?>(null) }
     val selecting = vm.selected.isNotEmpty()
     val picker = LocalPicker.current   // set when another app asked for a file
+    val dual = LocalUiStyle.current == UiStyle.DUAL_PANE && picker == null
+    var showDashboard by remember { mutableStateOf(false) }
 
     // While items are selected the floating bottom bar is hidden, so the action bar never overlaps it.
     LaunchedEffect(selecting) { main.forceHideNav = selecting }
     // a new folder starts at the top of its list, so the bar must be visible again
     LaunchedEffect(cur?.path) { main.navScrolledAway = false }
     var confirmDelete by remember { mutableStateOf(false) }
+    var cloneApkFile by remember { mutableStateOf<File?>(null) }
+    var signApkFile by remember { mutableStateOf<File?>(null) }
     DisposableEffect(Unit) { onDispose { main.forceHideNav = false } }
 
-    BackHandler(enabled = cur != null || vm.selected.isNotEmpty()) {
-        if (vm.selected.isNotEmpty()) vm.selected = emptySet() else vm.up()
+    // Back order (MP Manager style): search -> selection -> recents -> up one folder
+    // in the active pane. At a pane root, focus switches to the other pane if it is
+    // deeper; when both panes are at root this handler disables itself so AppRoot's
+    // exit confirmation runs. Back never dumps the user onto the dashboard -- that
+    // stays an explicit overflow/drawer action.
+    fun paneCanGoUp(dir: File?) = dir != null && dir.path != "/" && dir.parentFile != null
+    val dualBackActive = dual && !showDashboard &&
+        (paneCanGoUp(vm.dualDir(vm.dualActive)) || paneCanGoUp(vm.dualDir(1 - vm.dualActive)))
+    BackHandler(enabled = searching || vm.selected.isNotEmpty() || showRecents || dualBackActive || (!dual && cur != null)) {
+        when {
+            searching -> { searching = false; vm.search("") }
+            vm.selected.isNotEmpty() -> vm.selected = emptySet()
+            showRecents -> showRecents = false
+            dual && !showDashboard -> {
+                val dir = vm.dualDir(vm.dualActive)
+                if (paneCanGoUp(dir)) vm.dualSet(vm.dualActive, dir!!.parentFile!!)
+                else vm.dualActivate(1 - vm.dualActive)
+            }
+            else -> vm.up()
+        }
+    }
+
+    // Dual-Pane: browsing a folder from the dashboard/drawer (vm.go) returns to the two panes.
+    LaunchedEffect(cur, dual) {
+        if (dual && cur != null && cur.path != vm.dualDir(vm.dualActive)?.path) {
+            showDashboard = false
+            vm.dualSet(vm.dualActive, cur)
+        } else if (dual && showDashboard && cur != null) {
+            showDashboard = false
+        }
+    }
+
+    // Drawer (Purple Dark / Cyan Pro) actions arrive through MainViewModel; consume each one once.
+    LaunchedEffect(main.pendingFilesAction) {
+        val action = main.pendingFilesAction ?: return@LaunchedEffect
+        main.pendingFilesAction = null
+        when {
+            action == "dashboard" -> { showRecents = false; searching = false; if (dual) showDashboard = true; vm.go(null) }
+            action == "recents" -> { searching = false; showDashboard = false; showRecents = true }
+            action == "search" -> {
+                showRecents = false; showDashboard = false
+                if (vm.current == null) vm.go(vm.storageRoot())
+                searching = true
+            }
+            action == "add" -> {
+                showRecents = false; showDashboard = false
+                if (vm.current == null) vm.go(vm.storageRoot())
+                vm.selected = emptySet()
+                menu = true
+            }
+            action == "places" -> managePlaces = true
+            action.startsWith("path:") -> {
+                showRecents = false; searching = false; showDashboard = false
+                val dir = File(action.removePrefix("path:"))
+                if (dir.isDirectory) vm.go(dir) else vm.message = "Folder not found: ${dir.path}"
+            }
+        }
     }
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
 
@@ -107,7 +177,7 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
     }
 
     fun open(f: File) {
-        if (f.isDirectory) { vm.go(f); return }
+        if (f.isDirectory) { showRecents = false; vm.go(f); return }
         if (picker != null) {
             if (!picker.accepts(f)) vm.message = "This app can't use this file type"
             else if (picker.multiple) vm.toggle(f) else pickNow(listOf(f))
@@ -128,14 +198,28 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            if (cur == null) {
+            if (showRecents) {
+                RecentsList(vm, onBack = { showRecents = false }) { open(it) }
+            } else if (dual && !showDashboard) {
+                DualPaneBrowser(
+                    vm = vm, nav = nav, main = main,
+                    searching = searching, onSearching = { searching = it },
+                    addMenu = menu, onAddMenu = { menu = it },
+                    open = { open(it) },
+                    onNewFolder = { dialog = FileDialog.NewFolder },
+                    onNewFile = { dialog = FileDialog.NewFile },
+                    onDashboard = { showDashboard = true; vm.go(null) },
+                    onRecents = { showRecents = true },
+                    onSavedPlaces = { managePlaces = true }
+                )
+            } else if (cur == null) {
                 Dashboard(vm, nav, main) { open(it) }
             } else {
                 // top bar
                 TopAppBar(
                     title = {
                         if (vm.selected.isNotEmpty()) Text("${vm.selected.size} selected")
-                        else if (searching) OutlinedTextField(vm.query, { vm.search(it) }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+                        else if (searching) OutlinedTextField(vm.query, { vm.search(it) }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth().focusRequester(searchFocus))
                         else Text(cur.name.ifBlank { "Storage" }, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     },
                     navigationIcon = { IconButton({ vm.up() }) { Icon(Icons.Rounded.ArrowBack, "Back") } },
@@ -169,7 +253,16 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
                 val rowClick: (File) -> Unit = { f -> if (vm.selected.isNotEmpty() && (picker == null || !f.isDirectory)) vm.toggle(f) else open(f) }
                 val rowLong: (File) -> Unit = { f -> if (picker == null || (picker.multiple && !f.isDirectory)) vm.toggle(f) }
                 if (listItems.isEmpty()) {
-                    Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Empty", color = MaterialTheme.colorScheme.outline) }
+                    Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                        Text(
+                            if (com.dparadox.vaultx.data.files.PrivilegedAccess.isRestricted(cur) &&
+                                !com.dparadox.vaultx.data.files.PrivilegedAccess.enabled)
+                                "No access to this system folder.\nTurn on Root or Shizuku in Settings → System file access to browse it."
+                            else "Empty",
+                            color = MaterialTheme.colorScheme.outline,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                    }
                 } else if (vm.grid) {
                     LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 120.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -184,8 +277,12 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
         }
 
         // FAB (new folder / file) + paste bar
-        if (cur != null && vm.selected.isEmpty() && picker == null) {
-            val fabBottom by animateDpAsState(if (main.navShown) 112.dp else 16.dp, label = "fab")
+        if (cur != null && vm.selected.isEmpty() && picker == null && !(dual && !showDashboard)) {
+            val navInset = with(androidx.compose.ui.platform.LocalDensity.current) {
+                WindowInsets.navigationBars.getBottom(this).toDp()
+            }
+            val fabBottom by animateDpAsState(
+                if (main.navShown) 112.dp else maxOf(16.dp, navInset + 16.dp), label = "fab")
             Column(Modifier.align(Alignment.BottomEnd).padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = fabBottom), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (vm.clip.isNotEmpty()) {
                     SmallFloatingActionButton(onClick = { vm.clip = emptyList() }) { Icon(Icons.Rounded.Close, "Clear clipboard") }
@@ -229,12 +326,25 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
                     onExtractTo = { dialog = FileDialog.ExtractTo(it) },
                     onSendVia = { sendViaOtherApps(ctx, sel) },
                     onSelectAll = { vm.selectAll() },
-                    onPaste = if (vm.clip.isNotEmpty() && sel.all { it.isDirectory }) ({ vm.paste(sel) }) else null
+                    onPaste = if (vm.clip.isNotEmpty() && sel.all { it.isDirectory }) ({ vm.paste(sel) }) else null,
+                    onCloneApk = { cloneApkFile = it },
+                    onSignApk = { signApkFile = it }
                 ),
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
             )
         }
         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (selecting) 84.dp else if (main.navShown) 100.dp else 16.dp))
+    }
+
+    cloneApkFile?.let { f -> CloneApkDialog(CloneSource(f, false, f.nameWithoutExtension, null)) { cloneApkFile = null } }
+    signApkFile?.let { f -> SignApkDialog(f) { signApkFile = null } }
+
+    if (managePlaces) {
+        ManagePlacesDialog(
+            vm = vm,
+            onDismiss = { managePlaces = false },
+            onOpen = { dir -> managePlaces = false; showRecents = false; showDashboard = false; vm.go(dir) }
+        )
     }
 
     if (confirmDelete) {
@@ -251,7 +361,7 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
     }
 
     when (val d = dialog) {
-        is FileDialog.Rename -> InputDialog("Rename", d.f.name, { dialog = null }) { vm.rename(d.f, it); dialog = null }
+        is FileDialog.Rename -> InputDialog("Rename", d.f.name, { dialog = null }, selectBaseName = !d.f.isDirectory) { vm.rename(d.f, it); dialog = null }
         FileDialog.NewFolder -> InputDialog("New folder", "", { dialog = null }) { vm.newFolder(it); dialog = null }
         FileDialog.NewFile -> InputDialog("New file (e.g. notes.txt)", "", { dialog = null }) { vm.newFile(it); dialog = null }
         FileDialog.Compress -> CompressDialog({ dialog = null }) { fmt, name -> vm.compress(fmt, name); dialog = null }
@@ -271,6 +381,64 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
         is FileDialog.ExtractTo -> FolderPickerDialog(d.f.parentFile ?: vm.storageRoot(), vm.storageRoot(), { dialog = null }) { dest -> vm.extractTo(d.f, dest); dialog = null }
         null -> {}
     }
+}
+
+/** Recent files (same data as the dashboard "Recent" section), opened from the Purple drawer. */
+@Composable
+private fun RecentsList(vm: FilesViewModel, onBack: () -> Unit, open: (File) -> Unit) {
+    val recents by vm.recents.collectAsState()
+    val files = recents.map { File(it.path) }.filter { it.exists() }
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text("Recents") },
+            navigationIcon = { IconButton(onBack) { Icon(Icons.Rounded.ArrowBack, "Back") } }
+        )
+        if (files.isEmpty()) {
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Text("No recent files yet", color = MaterialTheme.colorScheme.outline)
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+                items(files, key = { "rec" + it.path }) { f -> FileRow(f, false, false, { open(f) }, {}) }
+            }
+        }
+    }
+}
+
+/** Saved places = the existing favorites. Tap a folder to open it, trash icon removes it. */
+@Composable
+private fun ManagePlacesDialog(vm: FilesViewModel, onDismiss: () -> Unit, onOpen: (File) -> Unit) {
+    val favs by vm.favorites.collectAsState()
+    val files = favs.map { File(it.path) }
+    val cur = vm.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Saved places") },
+        text = {
+            Column {
+                if (files.isEmpty()) Text("No saved places yet. Long-press a file or folder and tap Favorite to save it here.")
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(files, key = { "place" + it.path }) { f ->
+                        ListItem(
+                            modifier = Modifier.clickable {
+                                if (f.isDirectory) onOpen(f) else vm.message = "Not a folder: ${f.name}"
+                            },
+                            headlineContent = { Text(f.name.ifBlank { f.path }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = { Text(f.path, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            leadingContent = { Icon(if (f.isDirectory) Icons.Rounded.Folder else Icons.Rounded.Description, null) },
+                            trailingContent = {
+                                IconButton({ vm.toggleFavorite(f) }) { Icon(Icons.Rounded.Delete, "Remove") }
+                            }
+                        )
+                    }
+                }
+                if (cur != null && files.none { it.path == cur.path }) {
+                    TextButton({ vm.toggleFavorite(cur) }) { Text("Save current folder (${cur.name.ifBlank { cur.path }})") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Close") } }
+    )
 }
 
 @Composable
@@ -322,29 +490,31 @@ private fun Dashboard(vm: FilesViewModel, nav: NavController, main: MainViewMode
 private fun StorageCard(v: FileOps.Volume, onBrowse: () -> Unit, onCloud: () -> Unit, onShare: () -> Unit) {
     val used = ((v.total - v.free).toFloat() / v.total.coerceAtLeast(1)).coerceIn(0f, 1f)
     val anim by animateFloatAsState(used, tween(900), label = "storage")
+    val heroFg = heroForeground()
+    val ringAccent = MaterialTheme.colorScheme.primary
     VxHeroCard(modifier = Modifier.clickable(onClick = onBrowse)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(92.dp), Alignment.Center) {
                 Canvas(Modifier.fillMaxSize().padding(6.dp)) {
                     val stroke = Stroke(10.dp.toPx(), cap = StrokeCap.Round)
-                    drawArc(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f), 0f, 360f, false, style = stroke, size = Size(size.width, size.height))
+                    drawArc(heroFg.copy(alpha = 0.22f), 0f, 360f, false, style = stroke, size = Size(size.width, size.height))
                     drawArc(
                         brush = androidx.compose.ui.graphics.Brush.sweepGradient(
-                            listOf(androidx.compose.ui.graphics.Color.White, androidx.compose.ui.graphics.Color(0xFF7CCBFF), androidx.compose.ui.graphics.Color.White)
+                            listOf(heroFg, ringAccent, heroFg)
                         ),
                         startAngle = -90f, sweepAngle = 360f * anim, useCenter = false, style = stroke, size = Size(size.width, size.height)
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${(anim * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color.White)
-                    Text("used", style = MaterialTheme.typography.labelSmall, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f))
+                    Text("${(anim * 100).toInt()}%", style = MaterialTheme.typography.titleMedium, color = heroFg)
+                    Text("used", style = MaterialTheme.typography.labelSmall, color = heroFg.copy(alpha = 0.78f))
                 }
             }
             Spacer(Modifier.width(VxSpace.lg))
             Column(Modifier.weight(1f)) {
-                Text(v.name.uppercase(), style = VxOverline, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.78f))
-                Text(FileOps.formatSize(v.total - v.free), style = MaterialTheme.typography.headlineMedium, color = androidx.compose.ui.graphics.Color.White, maxLines = 1)
-                Text("${FileOps.formatSize(v.free)} free of ${FileOps.formatSize(v.total)}", style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.80f))
+                Text(v.name.uppercase(), style = VxOverline, color = heroFg.copy(alpha = 0.78f))
+                Text(FileOps.formatSize(v.total - v.free), style = MaterialTheme.typography.headlineMedium, color = heroFg, maxLines = 1)
+                Text("${FileOps.formatSize(v.free)} free of ${FileOps.formatSize(v.total)}", style = MaterialTheme.typography.bodySmall, color = heroFg.copy(alpha = 0.80f))
             }
         }
         Spacer(Modifier.height(VxSpace.lg))
@@ -370,13 +540,234 @@ private fun Breadcrumbs(cur: File, vm: FilesViewModel) {
     }
 }
 
+/**
+ * Rough on-screen width of a name in "average latin character" units, so the
+ * font step-down below reacts to what is actually wide: CJK and emoji count
+ * double, combining marks / joiners / variation selectors count zero (they
+ * add no width), narrow punctuation counts half. Raw String.length got all
+ * of those wrong (a 30-char CJK name is far wider than a 30-char latin one,
+ * while an emoji name's surrogate pairs inflated its length).
+ */
+private fun estimatedNameWidth(name: String): Float {
+    var width = 0f
+    var i = 0
+    var joined = false // previous code point was a ZWJ: this one renders inside the same glyph
+    var flagHalf = false // previous code point was a regional indicator awaiting its pair
+    while (i < name.length) {
+        val cp = Character.codePointAt(name, i)
+        i += Character.charCount(cp)
+        val type = Character.getType(cp)
+        val wasJoined = joined
+        joined = cp == 0x200D
+        val wasFlagHalf = flagHalf
+        flagHalf = cp in 0x1F1E6..0x1F1FF && !wasFlagHalf
+        width += when {
+            wasJoined || (wasFlagHalf && cp in 0x1F1E6..0x1F1FF) -> 0f
+            // Zero-width: combining marks, ZWJ/ZWNJ, variation selectors, skin tones, keycap.
+            type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt() ||
+                cp == 0x200C || cp == 0x200D || cp in 0xFE00..0xFE0F ||
+                cp in 0x1F3FB..0x1F3FF || cp == 0x20E3 -> 0f
+            // Wide: CJK, Hangul, fullwidth forms, emoji / pictographs.
+            cp in 0x1100..0x115F || cp in 0x2E80..0xA4CF || cp in 0xAC00..0xD7A3 ||
+                cp in 0xF900..0xFAFF || cp in 0xFE30..0xFE6F || cp in 0xFF00..0xFF60 ||
+                cp in 0xFFE0..0xFFE6 || cp in 0x1F000..0x1FAFF || cp in 0x20000..0x3FFFD -> 2f
+            cp.toChar() in "iIlj.,:;'|! " -> 0.5f
+            else -> 1f
+        }
+    }
+    return width
+}
+
+/**
+ * The name with zero-width spaces at clean break points, so it can wrap
+ * inside a narrow pane instead of overflowing or being cut. Breaks are
+ * offered after separators (snake_case, kebab-case, dotted, bracketed,
+ * versioned names), before an opening bracket, at camelCase humps, and
+ * before the final extension (so ".tar.gz" can move to the next line whole
+ * instead of stranding the extension). A single very long unbroken word
+ * gets a break every ~14 width units. Insertion happens only between
+ * grapheme clusters (BreakIterator), never inside an emoji ZWJ sequence,
+ * a flag, or a combining-mark cluster, and never after a leading dot, so
+ * ".gitignore" cannot strand its dot on its own line. CJK text already
+ * breaks between characters natively and is left alone. The ZWSPs are
+ * invisible and only used if the line actually needs to wrap there.
+ */
+private fun breakableName(name: String): String {
+    if (name == ".." || name.length < 2) return name
+    val lastDot = name.lastIndexOf('.')
+    val it = BreakIterator.getCharacterInstance(Locale.ROOT)
+    it.setText(name)
+    val out = StringBuilder(name.length + 8)
+    var prevStart = -1
+    var prev = ""
+    var runWidth = 0f // width since the last break opportunity
+    var start = it.first()
+    var end = it.next()
+    while (end != BreakIterator.DONE) {
+        val cluster = name.substring(start, end)
+        if (prev.isNotEmpty() && prev != " " && cluster != " ") {
+            val prevCp = Character.codePointAt(prev, 0)
+            val cp = Character.codePointAt(cluster, 0)
+            val bothCjk = prevCp in 0x2E80..0xD7A3 && cp in 0x2E80..0xD7A3
+            // Never split a joiner sequence or strand a combining mark,
+            // even on a platform whose grapheme iterator is less strict.
+            val unsafeBoundary = prev.last() == '\u200D' || cp == 0x200D ||
+                Character.getType(cp) == Character.NON_SPACING_MARK.toInt()
+            val breakHere = !unsafeBoundary && when {
+                // Before the final extension, keeping ".ext" together.
+                start == lastDot && lastDot > 0 && name.length - lastDot <= 11 -> true
+                // After a separator (but not a leading dot/underscore).
+                // (not after the final extension dot: ".gz" stays whole)
+                prev.length == 1 && prev[0] in "_-.,;+=&@#%()[]{}~" && prevStart > 0 &&
+                    prevStart != lastDot -> true
+                // Before an opening bracket.
+                cluster.length == 1 && cluster[0] in "([{" -> true
+                // camelCase / digit-to-Upper hump inside a long run.
+                runWidth >= 5f && (prev.last().isLowerCase() || prev.last().isDigit()) &&
+                    cluster.first().isUpperCase() -> true
+                // One huge unbroken word: force periodic breaks (never
+                // right before a separator, which would strand it at the
+                // start of the next line).
+                runWidth >= 14f && !bothCjk &&
+                    !(cluster.length == 1 && cluster[0] in "_-.,;+=&@#%()[]{}~") -> true
+                else -> false
+            }
+            if (breakHere) {
+                out.append('\u200B')
+                runWidth = 0f
+            }
+        }
+        out.append(cluster)
+        runWidth = if (cluster == " " || (cluster.length == 1 && cluster[0] in "_-.,;+=&@#%()[]{}~")) {
+            0f
+        } else {
+            runWidth + estimatedNameWidth(cluster)
+        }
+        prev = cluster
+        prevStart = start
+        start = end
+        end = it.next()
+    }
+    return out.toString()
+}
+
+/**
+ * File/folder name that is always shown in full: no ellipsis and no line
+ * cap (a cap with visible overflow silently cut or overlapped the tail of
+ * very long names in a half-width pane). It wraps at the clean break points
+ * from [breakableName] and steps the font down gently as the estimated
+ * width grows, with a floor around 80% so even a 255-char name stays
+ * readable; short names all render at the same size, keeping rows uniform.
+ * Line height is tightened to 1.35x the font size (the typography default
+ * is ~1.43x) so multi-line names stay dense without lines touching.
+ */
+@Composable
+private fun FileNameText(
+    name: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified
+) {
+    val display = remember(name) { breakableName(name) }
+    val scale = remember(name) {
+        val w = estimatedNameWidth(name)
+        when {
+            w <= 20f -> 1f
+            w <= 32f -> 0.96f
+            w <= 48f -> 0.92f
+            w <= 72f -> 0.87f
+            w <= 110f -> 0.83f
+            else -> 0.80f
+        }
+    }
+    Text(
+        display,
+        style = style.copy(
+            fontSize = style.fontSize * scale,
+            lineHeight = style.fontSize * (scale * 1.35f)
+        ),
+        color = color,
+        overflow = TextOverflow.Visible,
+        softWrap = true
+    )
+}
+
 @Composable
 fun FileRow(f: File, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+    val style = LocalUiStyle.current
+    val purple = style == UiStyle.PURPLE_DARK
+    val d = dateFmt.format(Date(f.lastModified()))
+    if (style == UiStyle.CYAN_PRO) {
+        val perm = buildString {
+            append(if (f.canRead()) "r" else "-")
+            append(if (f.canWrite()) "w" else "-")
+            append(if (f.canExecute()) "x" else "-")
+            append(if (f.isDirectory) "rwx---" else "rw----")
+        }
+        Row(
+            Modifier.fillMaxWidth()
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else androidx.compose.ui.graphics.Color.Transparent
+                )
+                .combinedClickable(onClick = onClick, onLongClick = onLong)
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            FileThumb(f, 46)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                FileNameText(f.name, MaterialTheme.typography.titleSmall)
+                Text(
+                    if (f.isDirectory) "$d   $perm"
+                    else "$d   ${FileOps.formatSize(f.length())}   $perm",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (selecting) Checkbox(selected, null)
+        }
+        return
+    }
+    if (purple) {
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(
+                    if (selected) MaterialTheme.colorScheme.primaryContainer
+                    else MaterialTheme.colorScheme.surfaceContainer
+                )
+                .combinedClickable(onClick = onClick, onLongClick = onLong)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            FileThumb(f, 44)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                FileNameText(f.name, MaterialTheme.typography.titleSmall)
+                Text(
+                    if (f.isDirectory) "Folder | $d"
+                    else "${f.extension.uppercase().ifBlank { "File" }} | ${FileOps.formatSize(f.length())} | $d",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (selecting) Checkbox(selected, null)
+            else Icon(
+                Icons.Rounded.ChevronRight, contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        return
+    }
     ListItem(
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLong),
-        headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { FileNameText(f.name, MaterialTheme.typography.bodyLarge) },
         supportingContent = {
-            val d = dateFmt.format(Date(f.lastModified()))
             Text(if (f.isDirectory) d else "${FileOps.formatSize(f.length())} • $d")
         },
         leadingContent = { FileThumb(f, 44) },
@@ -389,7 +780,7 @@ fun FileRow(f: File, selected: Boolean, selecting: Boolean, onClick: () -> Unit,
 private fun GridCell(f: File, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
     Column(
         Modifier.clip(RoundedCornerShape(16.dp)).combinedClickable(onClick = onClick, onLongClick = onLong)
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent).padding(6.dp),
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else if (LocalUiStyle.current != UiStyle.MAIN) MaterialTheme.colorScheme.surfaceContainer else androidx.compose.ui.graphics.Color.Transparent).padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         FileThumb(f, 84)
@@ -397,13 +788,35 @@ private fun GridCell(f: File, selected: Boolean, selecting: Boolean, onClick: ()
     }
 }
 
+/**
+ * Text input dialog. With [selectBaseName] (rename), only the part before the last
+ * extension is selected, so typing replaces the name and keeps ".zip" / ".apk" etc.
+ * The cursor can still be moved to edit the extension manually. Dotfiles and
+ * extension-less names are selected whole.
+ */
 @Composable
-fun InputDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (String) -> Unit) {
-    var t by remember { mutableStateOf(initial) }
+fun InputDialog(title: String, initial: String, onDismiss: () -> Unit, selectBaseName: Boolean = false, onOk: (String) -> Unit) {
+    var t by remember {
+        mutableStateOf(
+            TextFieldValue(
+                initial,
+                selection = if (selectBaseName) TextRange(0, renameBaseLength(initial))
+                            else TextRange(initial.length)
+            )
+        )
+    }
+    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(title) },
-        text = { OutlinedTextField(t, { t = it }, singleLine = true) },
-        confirmButton = { TextButton({ if (t.isNotBlank()) onOk(t.trim()) }) { Text("OK") } },
+        text = { OutlinedTextField(t, { t = it }, singleLine = true, modifier = Modifier.focusRequester(focus)) },
+        confirmButton = { TextButton({ if (t.text.isNotBlank()) onOk(t.text.trim()) }) { Text("OK") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
+}
+
+/** Length of the selectable base name: "a.tar.gz" -> 5 ("a.tar"), ".gitignore" -> whole, "folder" -> whole. */
+internal fun renameBaseLength(name: String): Int {
+    val dot = name.lastIndexOf('.')
+    return if (dot > 0) dot else name.length
 }
 
 @Composable
@@ -594,4 +1007,361 @@ fun FolderPickerDialog(start: File, root: File, onDismiss: () -> Unit, onPick: (
         },
         confirmButton = { TextButton({ onPick(cur) }) { Text("Select this folder") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } })
+}
+
+/**
+ * Dual-Pane browser: two independent folders side by side (screenshot layout).
+ * The active pane is underlined; file operations reuse FilesViewModel, and the
+ * selection bar / dialogs act on the active pane because vm.current tracks it.
+ */
+@Composable
+private fun DualPaneBrowser(
+    vm: FilesViewModel,
+    nav: NavController,
+    main: MainViewModel,
+    searching: Boolean,
+    onSearching: (Boolean) -> Unit,
+    addMenu: Boolean,
+    onAddMenu: (Boolean) -> Unit,
+    open: (File) -> Unit,
+    onNewFolder: () -> Unit,
+    onNewFile: () -> Unit,
+    onDashboard: () -> Unit,
+    onRecents: () -> Unit,
+    onSavedPlaces: () -> Unit
+) {
+    val openDrawer = LocalOpenDrawer.current
+    var query by remember { mutableStateOf("") }
+    var overflow by remember { mutableStateOf(false) }
+    var leftItems by remember { mutableStateOf<List<File>>(emptyList()) }
+    var rightItems by remember { mutableStateOf<List<File>>(emptyList()) }
+    var searchItems by remember { mutableStateOf<List<File>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        val root = vm.storageRoot()
+        if (vm.dualLeft == null) vm.dualSet(0, root)
+        if (vm.dualRight == null) {
+            val dl = File(root, "Download")
+            vm.dualSet(1, if (dl.isDirectory) dl else root)
+        }
+        vm.dualDir(vm.dualActive)?.let { vm.current = it }
+    }
+    LaunchedEffect(vm.dualLeft, vm.dualRefresh, vm.sort, vm.showHidden) {
+        // Capture snapshot state on main before IO (reading it on a worker thread can crash).
+        val d = vm.dualLeft ?: return@LaunchedEffect
+        val hidden = vm.showHidden
+        val mode = vm.sort
+        leftItems = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { FileOps.list(d, hidden, mode) }
+    }
+    LaunchedEffect(vm.dualRight, vm.dualRefresh, vm.sort, vm.showHidden) {
+        // Capture snapshot state on main before IO (reading it on a worker thread can crash).
+        val d = vm.dualRight ?: return@LaunchedEffect
+        val hidden = vm.showHidden
+        val mode = vm.sort
+        rightItems = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { FileOps.list(d, hidden, mode) }
+    }
+    LaunchedEffect(query, searching, vm.dualActive, vm.dualLeft, vm.dualRight) {
+        val d = vm.dualDir(vm.dualActive)
+        searchItems = if (searching && query.isNotBlank() && d != null)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { FileOps.search(d, query) }
+        else emptyList()
+    }
+
+    fun paneClick(pane: Int, f: File) {
+        vm.dualActivate(pane)
+        when {
+            vm.selected.isNotEmpty() -> vm.toggle(f)
+            f.isDirectory -> vm.dualSet(pane, f)
+            else -> open(f)
+        }
+    }
+    fun paneLong(pane: Int, f: File) {
+        vm.dualActivate(pane)
+        vm.toggle(f)
+    }
+    fun toOtherPane(cut: Boolean) {
+        val dest = vm.dualOtherDir() ?: return
+        vm.clip = vm.selectedFiles()
+        vm.cut = cut
+        vm.selected = emptySet()
+        vm.paste(listOf(dest))
+    }
+
+    val navInset = with(androidx.compose.ui.platform.LocalDensity.current) {
+        WindowInsets.navigationBars.getBottom(this).toDp()
+    }
+    val bottomPad by animateDpAsState(
+        maxOf(
+            if (vm.selected.isNotEmpty()) 92.dp else if (main.navShown) 104.dp else 12.dp,
+            navInset + 12.dp
+        ),
+        label = "dualBottom"
+    )
+
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (openDrawer != null) IconButton(onClick = openDrawer) { Icon(Icons.Rounded.Menu, "Menu") }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (vm.selected.isNotEmpty()) "${vm.selected.size} selected" else "Vault X",
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1
+                )
+                Text(
+                    "Dual-Pane", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
+                )
+            }
+            IconButton({ onSearching(!searching); if (searching) query = "" }) { Icon(Icons.Rounded.Search, "Search") }
+            Box {
+                IconButton({ overflow = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+                DropdownMenu(overflow, { overflow = false }) {
+                    DropdownMenuItem(text = { Text("Dashboard") }, onClick = { overflow = false; onDashboard() })
+                    DropdownMenuItem(text = { Text("Recents") }, onClick = { overflow = false; onRecents() })
+                    DropdownMenuItem(text = { Text("Saved places") }, onClick = { overflow = false; onSavedPlaces() })
+                    DropdownMenuItem(
+                        text = { Text("Select all in active pane") },
+                        onClick = {
+                            overflow = false
+                            vm.selected = (if (vm.dualActive == 0) leftItems else rightItems).map { it.path }.toSet()
+                        }
+                    )
+                    SortMode.values().forEach { m ->
+                        DropdownMenuItem(
+                            text = { Text("Sort: " + m.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                            trailingIcon = { if (vm.sort == m) Icon(Icons.Rounded.Check, null) },
+                            onClick = { vm.sort = m; overflow = false }
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(if (vm.showHidden) "Hide hidden files" else "Show hidden files") },
+                        onClick = { vm.showHidden = !vm.showHidden; overflow = false }
+                    )
+                    DropdownMenuItem(text = { Text("Settings") }, onClick = { overflow = false; nav.navigate("settings") })
+                }
+            }
+        }
+        if (searching) {
+            OutlinedTextField(
+                query, { query = it }, singleLine = true,
+                placeholder = { Text("Search in active pane") },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+        if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            DualPane(
+                pane = 0, dir = vm.dualLeft,
+                items = if (searching && query.isNotBlank() && vm.dualActive == 0) searchItems else leftItems,
+                active = vm.dualActive == 0, vm = vm,
+                onHeader = { vm.dualActivate(0) },
+                onClick = { paneClick(0, it) }, onLong = { paneLong(0, it) },
+                modifier = Modifier.weight(1f)
+            )
+            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DualPane(
+                pane = 1, dir = vm.dualRight,
+                items = if (searching && query.isNotBlank() && vm.dualActive == 1) searchItems else rightItems,
+                active = vm.dualActive == 1, vm = vm,
+                onHeader = { vm.dualActivate(1) },
+                onClick = { paneClick(1, it) }, onLong = { paneLong(1, it) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        if (vm.selected.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton({ toOtherPane(false) }, Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp)); Text("Copy to other pane", maxLines = 1)
+                }
+                FilledTonalButton({ toOtherPane(true) }, Modifier.weight(1f)) {
+                    Icon(Icons.Rounded.ContentCut, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp)); Text("Move to other pane", maxLines = 1)
+                }
+            }
+        } else if (vm.clip.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilledTonalButton(
+                    { vm.dualDir(vm.dualActive)?.let { vm.paste(listOf(it)) } },
+                    Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.ContentPaste, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp)); Text("Paste ${vm.clip.size} here", maxLines = 1)
+                }
+                OutlinedButton({ vm.clip = emptyList() }) { Text("Clear") }
+            }
+        }
+
+        Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val histIdx = if (vm.dualActive == 0) vm.dualHistLi else vm.dualHistRi
+                val histSize = if (vm.dualActive == 0) vm.dualHistL.size else vm.dualHistR.size
+                IconButton({ vm.dualBack(vm.dualActive) }, enabled = histIdx > 0) {
+                    Icon(Icons.Rounded.ArrowBack, "Back")
+                }
+                IconButton({ vm.dualForward(vm.dualActive) }, enabled = histIdx < histSize - 1) {
+                    Icon(Icons.Rounded.ArrowForward, "Forward")
+                }
+                Box {
+                    IconButton({ onAddMenu(true) }) { Icon(Icons.Rounded.Add, "New") }
+                    DropdownMenu(addMenu, { onAddMenu(false) }) {
+                        DropdownMenuItem(text = { Text("New folder") }, onClick = { onAddMenu(false); onNewFolder() })
+                        DropdownMenuItem(text = { Text("New file") }, onClick = { onAddMenu(false); onNewFile() })
+                    }
+                }
+                IconButton({ vm.dualSwap() }) { Icon(Icons.Rounded.SwapHoriz, "Swap panes") }
+                IconButton({
+                    val dir = vm.dualDir(vm.dualActive)
+                    dir?.parentFile?.let { vm.dualSet(vm.dualActive, it) }
+                }) { Icon(Icons.Rounded.ArrowUpward, "Up") }
+            }
+        }
+        Spacer(Modifier.height(bottomPad))
+    }
+}
+
+@Composable
+private fun DualPane(
+    pane: Int,
+    dir: File?,
+    items: List<File>,
+    active: Boolean,
+    vm: FilesViewModel,
+    onHeader: () -> Unit,
+    onClick: (File) -> Unit,
+    onLong: (File) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier.fillMaxHeight()) {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(if (active) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.surface)
+                .clickable { onHeader() }
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                dir?.path ?: "…",
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "Folders: ${items.count { it.isDirectory }}  Files: ${items.count { !it.isDirectory }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(3.dp)
+                .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)
+        )
+        if (dir == null) {
+            Box(Modifier.fillMaxSize(), Alignment.Center) {
+                Text("…", color = MaterialTheme.colorScheme.outline)
+            }
+        } else if (items.isEmpty() && dir.parentFile == null) {
+            Box(Modifier.fillMaxSize().padding(16.dp), Alignment.Center) {
+                Text(
+                    if (com.dparadox.vaultx.data.files.PrivilegedAccess.isRestricted(dir) &&
+                        !com.dparadox.vaultx.data.files.PrivilegedAccess.enabled)
+                        "No access. Turn on Root or Shizuku in Settings → System file access."
+                    else "Empty",
+                    color = MaterialTheme.colorScheme.outline,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(Modifier.fillMaxSize()) {
+                dir.parentFile?.let { parent ->
+                    item(key = "up$pane") {
+                        DualRow(parent, "..", false, vm.selected.isNotEmpty(), { onClick(parent) }, {})
+                    }
+                }
+                items(items, key = { "p$pane" + it.path }) { f ->
+                    DualRow(f, f.name, f.path in vm.selected, vm.selected.isNotEmpty(), { onClick(f) }, { onLong(f) })
+                }
+                if (items.isEmpty()) item(key = "empty$pane") {
+                    Text(
+                        if (com.dparadox.vaultx.data.files.PrivilegedAccess.isRestricted(dir) &&
+                            !com.dparadox.vaultx.data.files.PrivilegedAccess.enabled)
+                            "No access. Turn on Root or Shizuku in Settings → System file access."
+                        else "Empty",
+                        color = MaterialTheme.colorScheme.outline,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DualRow(f: File, label: String, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
+    val isUp = label == ".."
+    // Hidden entries (dotfiles) are dimmed, symlinks are tagged in the
+    // subtitle -- same signals MP Manager gives, so neither is mistaken
+    // for a normal file/folder at a glance.
+    val hidden = !isUp && f.name.startsWith(".")
+    val symlink = remember(f.path) {
+        !isUp && runCatching { java.nio.file.Files.isSymbolicLink(f.toPath()) }.getOrDefault(false)
+    }
+    val nameColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLong)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        // Top-aligned so the icon lines up with the first line of a wrapped
+        // name; the 1dp nudge matches the name's line-height padding.
+        Box(Modifier.padding(top = 1.dp).alpha(if (hidden) 0.55f else 1f)) { FileThumb(f, 34) }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            FileNameText(
+                label,
+                MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = if (hidden) nameColor.copy(alpha = 0.55f) else nameColor
+            )
+            // No subtitle on the ".." row: the parent folder's date there
+            // only reads as if it belonged to the entry above it.
+            if (!isUp) Text(
+                buildString {
+                    append(dateFmt.format(Date(f.lastModified())))
+                    if (!f.isDirectory) append("  ").append(FileOps.formatSize(f.length()))
+                    if (symlink) append("  \u2022 Link")
+                },
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        // A slim check instead of a full Checkbox: the checkbox's 48dp
+        // touch target stole a quarter of the pane width while selecting,
+        // re-wrapping every name; the row itself is the tap target.
+        if (selecting) Icon(
+            if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+            contentDescription = null,
+            tint = if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.outline,
+            modifier = Modifier.padding(start = 6.dp, top = 2.dp).size(20.dp)
+        )
+    }
 }

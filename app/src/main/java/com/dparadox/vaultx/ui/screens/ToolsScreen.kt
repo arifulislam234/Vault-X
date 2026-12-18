@@ -18,6 +18,7 @@ import androidx.navigation.NavController
 import com.dparadox.vaultx.VaultXApp
 import com.dparadox.vaultx.ui.components.*
 import com.dparadox.vaultx.ui.theme.VxColor
+import com.dparadox.vaultx.ui.theme.heroForeground
 import com.dparadox.vaultx.ui.theme.VxOverline
 import com.dparadox.vaultx.ui.theme.VxSpace
 import kotlinx.coroutines.launch
@@ -37,14 +38,15 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
         VxTopAppBar(onSettings = onOpenSettings)
 
         Column(Modifier.padding(horizontal = VxSpace.screen), verticalArrangement = Arrangement.spacedBy(VxSpace.md)) {
+            val heroFg = heroForeground()
             VxHeroCard {
-                Text("STORAGE & UTILITIES", style = VxOverline, color = Color.White.copy(alpha = 0.78f))
+                Text("STORAGE & UTILITIES", style = VxOverline, color = heroFg.copy(alpha = 0.78f))
                 Spacer(Modifier.height(4.dp))
-                Text("Keep it clean", style = MaterialTheme.typography.headlineMedium, color = Color.White)
+                Text("Keep it clean", style = MaterialTheme.typography.headlineMedium, color = heroFg)
                 Text(
                     "Analyze storage, manage encrypted vault and recycle bin",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = heroFg.copy(alpha = 0.78f)
                 )
                 Spacer(Modifier.height(VxSpace.lg))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.sm)) {

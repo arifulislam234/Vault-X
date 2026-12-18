@@ -67,8 +67,15 @@ object FileOps {
 
     fun list(dir: File, hidden: Boolean, sort: SortMode): List<File> {
         var raw = dir.listFiles()?.toList().orEmpty()
-        // Android/data & Android/obb look empty to normal apps; Root / Shizuku can read them.
-        if (raw.isEmpty() && PrivilegedAccess.shouldUse(dir)) raw = runCatching { PrivilegedAccess.list(dir) }.getOrDefault(emptyList())
+        // Android/data, Android/obb and system folders ("/", /system, ...) look empty to normal
+        // apps. Root / Shizuku can read them all; without them a plain shell still lists the
+        // world-readable rootfs read-only, like MT Manager does without root.
+        if (raw.isEmpty() && PrivilegedAccess.isRestricted(dir)) {
+            raw = if (PrivilegedAccess.enabled)
+                runCatching { PrivilegedAccess.list(dir) }.getOrDefault(emptyList())
+                    .ifEmpty { PrivilegedAccess.listPlain(dir) }
+            else PrivilegedAccess.listPlain(dir)
+        }
         val all = raw.filter { hidden || !it.name.startsWith(".") }
         val cmp: Comparator<File> = when (sort) {
             SortMode.NAME -> compareBy<File> { it.name.lowercase() }

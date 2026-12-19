@@ -45,30 +45,38 @@ fun LiquidGlassBackdrop(
         UiStyle.PURPLE_DARK -> Color(0xFFF2B8D8) to Color(0xFF9B7BFF)
         UiStyle.CYAN_PRO -> Color(0xFF3EC6B8) to Color(0xFF2BD4F0)
         UiStyle.DUAL_PANE -> Color(0xFFFFC24B) to Color(0xFF6EA8FF)
+        UiStyle.MARIN -> Color(0xFFFFB3CC) to Color(0xFFFFC98A)
         UiStyle.MAIN -> VxColor.Violet to VxColor.Sky
     }
 
     Box(modifier = modifier.fillMaxSize().background(bg)) {
         if (enabled && glass.blobAlpha > 0f) {
             val transition = rememberInfiniteTransition(label = "vx_ambient_blobs")
-            val t1 by transition.animateFloat(
+            val a1 = transition.animateFloat(
                 initialValue = 0f,
                 targetValue = (2.0 * PI).toFloat(),
                 animationSpec = infiniteRepeatable(tween(26000, easing = LinearEasing), RepeatMode.Restart),
                 label = "blob1"
             )
-            val t2 by transition.animateFloat(
+            val a2 = transition.animateFloat(
                 initialValue = 0f,
                 targetValue = (2.0 * PI).toFloat(),
                 animationSpec = infiniteRepeatable(tween(32000, easing = LinearEasing), RepeatMode.Restart),
                 label = "blob2"
             )
-            val t3 by transition.animateFloat(
+            val a3 = transition.animateFloat(
                 initialValue = 0f,
                 targetValue = (2.0 * PI).toFloat(),
                 animationSpec = infiniteRepeatable(tween(38000, easing = LinearEasing), RepeatMode.Restart),
                 label = "blob3"
             )
+            // Quantize the drift: reading the raw animated values in the draw
+            // phase redrew three full-screen radial gradients every frame,
+            // behind every scrolling list. The orbs move so slowly that
+            // ~8 steps/sec looks identical but frees the GPU for scrolling.
+            val t1 by remember { derivedStateOf { (a1.value * 24f).toInt() / 24f } }
+            val t2 by remember { derivedStateOf { (a2.value * 24f).toInt() / 24f } }
+            val t3 by remember { derivedStateOf { (a3.value * 24f).toInt() / 24f } }
 
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val w = size.width
@@ -147,7 +155,7 @@ fun Modifier.heroCardSurface(shape: Shape): Modifier = composed {
     val dark = LocalVxDark.current
     val amoled = LocalVxAmoled.current
     val transition = rememberInfiniteTransition(label = "vx_hero_shine")
-    val shinePos by transition.animateFloat(
+    val shineAnim = transition.animateFloat(
         initialValue = -0.6f,
         targetValue = 1.8f,
         animationSpec = infiniteRepeatable(
@@ -156,6 +164,8 @@ fun Modifier.heroCardSurface(shape: Shape): Modifier = composed {
         ),
         label = "shine"
     )
+    // Quantized so the hero card does not redraw every frame while lists scroll.
+    val shinePos by remember { derivedStateOf { (shineAnim.value * 60f).toInt() / 60f } }
 
     val gradient = when (style) {
         UiStyle.PURPLE_DARK -> when {
@@ -173,12 +183,18 @@ fun Modifier.heroCardSurface(shape: Shape): Modifier = composed {
             dark -> listOf(Color(0xFF2E3542), Color(0xFF232830), Color(0xFF1A1E25))
             else -> listOf(Color(0xFFEFF2F6), Color(0xFFE8EBEF), Color(0xFFDFE6F2))
         }
+        UiStyle.MARIN -> when {
+            amoled -> listOf(Color(0xFF4A1530), Color(0xFF2A0E1E), Color(0xFF0D0409))
+            dark -> listOf(Color(0xFF9E2A5C), Color(0xFF6E2447), Color(0xFF472A3C))
+            else -> listOf(Color(0xFFFFD9E8), Color(0xFFFFE7D6), Color(0xFFFFF0F5))
+        }
         UiStyle.MAIN -> listOf(VxColor.Primary, VxColor.HeroMid, VxColor.Violet)
     }
     val rim = when (style) {
         UiStyle.PURPLE_DARK -> if (dark) Color(0xFFCDBDFF).copy(alpha = 0.45f) else Color(0xFF6B4FD8).copy(alpha = 0.30f)
         UiStyle.CYAN_PRO -> if (dark) Color(0xFF2BD4F0).copy(alpha = 0.50f) else Color(0xFF0782A0).copy(alpha = 0.35f)
         UiStyle.DUAL_PANE -> if (dark) Color.White.copy(alpha = 0.16f) else Color(0xFF1D2026).copy(alpha = 0.14f)
+        UiStyle.MARIN -> if (dark) Color(0xFFFFB3CC).copy(alpha = 0.50f) else Color(0xFFE91E7A).copy(alpha = 0.32f)
         UiStyle.MAIN -> Color.White.copy(alpha = 0.38f)
     }
 
@@ -263,6 +279,32 @@ fun Modifier.heroCardSurface(shape: Shape): Modifier = composed {
                         style = Stroke(width = 1.5.dp.toPx())
                     )
                 }
+                UiStyle.MARIN -> {
+                    // Soft pink/peach glow with faint bubble rings, sticker-like
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFF8FB6).copy(alpha = if (dark) 0.40f else 0.45f), Color.Transparent),
+                            center = Offset(w * 0.94f, h * 0.02f), radius = w * 0.60f
+                        ),
+                        radius = w * 0.60f, center = Offset(w * 0.94f, h * 0.02f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFFC98A).copy(alpha = if (dark) 0.30f else 0.40f), Color.Transparent),
+                            center = Offset(w * 0.04f, h * 0.98f), radius = w * 0.55f
+                        ),
+                        radius = w * 0.55f, center = Offset(w * 0.04f, h * 0.98f)
+                    )
+                    val bubble = if (dark) Color.White.copy(alpha = 0.10f) else Color(0xFFE91E7A).copy(alpha = 0.12f)
+                    listOf(0.10f, 0.07f, 0.045f).forEach { f ->
+                        drawCircle(
+                            color = bubble,
+                            radius = w * f,
+                            center = Offset(w * 0.90f, h * 0.16f),
+                            style = Stroke(width = 1.5.dp.toPx())
+                        )
+                    }
+                }
                 UiStyle.MAIN -> {
                     drawCircle(
                         brush = Brush.radialGradient(
@@ -291,6 +333,7 @@ fun Modifier.heroCardSurface(shape: Shape): Modifier = composed {
                                 dark || style == UiStyle.MAIN -> Color.White
                                 style == UiStyle.CYAN_PRO -> Color(0xFF0782A0)
                                 style == UiStyle.DUAL_PANE -> Color(0xFF2F6BDB)
+                                style == UiStyle.MARIN -> Color(0xFFE91E7A)
                                 else -> Color(0xFF6B4FD8)
                             }).copy(alpha = 0.16f),
                             Color.Transparent

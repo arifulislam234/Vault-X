@@ -2,6 +2,8 @@
 
 package com.dparadox.vaultx.ui.screens
 
+import com.dparadox.vaultx.ui.components.VxSwitch
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -153,7 +155,7 @@ fun StreamScreen(nav: NavController) {
                         style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline
                     )
                 }
-                Switch(wifiAllowed, { on -> scope.launch { StreamServer.setWifi(sl, on) } })
+                VxSwitch(wifiAllowed, { on -> scope.launch { StreamServer.setWifi(sl, on) } })
             }
             val cur = links?.let { StreamServer.links(it.token) }
             if (StreamServer.active && cur != null) {
@@ -193,7 +195,7 @@ fun StreamScreen(nav: NavController) {
                 placeholder = { Text("Search videos") }, leadingIcon = { Icon(Icons.Rounded.Search, null) }
             )
             if (channels.size > 1) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(channels, key = { it.first }) { (k, n) ->
+                items(channels, key = { it.first }, contentType = { "row" }) { (k, n) ->
                     FilterChip(selected == k, { channel = k }, label = { Text("${title(k)} ($n)", maxLines = 1) })
                 }
             }
@@ -206,7 +208,7 @@ fun StreamScreen(nav: NavController) {
                 }
                 shown.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text("No matches") }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(shown, key = { it.id }) { u ->
+                    items(shown, key = { it.id }, contentType = { "row" }) { u ->
                         val enc = VxCrypt.isEncryptedName(u.fileName)
                         Card(onClick = { if (busy.isEmpty()) play(u) }, modifier = Modifier.fillMaxWidth()) {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

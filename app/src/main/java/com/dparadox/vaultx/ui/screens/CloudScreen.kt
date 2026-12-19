@@ -2,6 +2,8 @@
 
 package com.dparadox.vaultx.ui.screens
 
+import com.dparadox.vaultx.ui.components.VxSwitch
+
 import android.os.Environment
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
@@ -208,7 +210,7 @@ fun CloudScreen(main: MainViewModel, nav: androidx.navigation.NavController) {
                 Icon(Icons.Rounded.Lock, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Encrypted upload", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Switch(encOn, { on ->
+                VxSwitch(encOn, { on ->
                     if (!on) scope.launch { sl.settings.setEncEnabled(false) }
                     else if (encRing.activeKey() != null) scope.launch { sl.settings.setEncEnabled(true) }
                     else {
@@ -226,7 +228,7 @@ fun CloudScreen(main: MainViewModel, nav: androidx.navigation.NavController) {
         if (targets.size > 1) {
             Text("Showing files of:", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
             LazyRow(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(targets, key = { it.chatId }) { t ->
+                items(targets, key = { it.chatId }, contentType = { "row" }) { t ->
                     FilterChip(
                         com.dparadox.vaultx.data.chatKey(chatId) == t.chatId,
                         { scope.launch { com.dparadox.vaultx.data.db.BackupTargets.setActive(sl, t.chatId, t.title); folderFilter = "" } },
@@ -392,7 +394,7 @@ fun CloudScreen(main: MainViewModel, nav: androidx.navigation.NavController) {
                 if (folders.isNotEmpty()) {
                     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         item { FilterChip(folderFilter.isEmpty(), { folderFilter = "" }, label = { Text("All files") }) }
-                        items(folders, key = { it.first }) { (name, n) ->
+                        items(folders, key = { it.first }, contentType = { "row" }) { (name, n) ->
                             FilterChip(folderFilter == name, { folderFilter = if (folderFilter == name) "" else name },
                                 leadingIcon = { Icon(Icons.Rounded.Folder, null, Modifier.size(18.dp)) }, label = { Text("$name ($n)") })
                         }
@@ -441,7 +443,7 @@ fun CloudScreen(main: MainViewModel, nav: androidx.navigation.NavController) {
                 }
                 LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                     if (queue.isEmpty()) item { Text("The upload queue is empty.", Modifier.padding(16.dp)) }
-                    items(queue, key = { it.id }) { q ->
+                    items(queue, key = { it.id }, contentType = { "row" }) { q ->
                         val live = xfer.active && xfer.queueId == q.id
                         ListItem(
                             headlineContent = { Text(File(q.path).name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -480,13 +482,13 @@ fun CloudScreen(main: MainViewModel, nav: androidx.navigation.NavController) {
             2 -> LazyColumn(contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Text("Configure channels, folders, schedule and rules in Settings → Auto backup. New files are put in the Queue tab, where each can be paused or cancelled.") }
                 if (targets.isEmpty()) item { Text("No channel selected yet. Use “Choose / create” above and tick one or more channels.", style = MaterialTheme.typography.bodySmall) }
-                items(targets, key = { it.chatId }) { t ->
+                items(targets, key = { it.chatId }, contentType = { "row" }) { t ->
                     val n = targetFolders.count { it.chatId == t.chatId }
                     Text("${t.title} — $n folder(s)", style = MaterialTheme.typography.bodyMedium)
                 }
                 item { Button({ BackupScheduler.runNow(ctx); Toast.makeText(ctx, "Backup started", Toast.LENGTH_SHORT).show() }) { Text("Backup now") } }
                 item { Text("Uploaded by backup ($backupCount)", style = MaterialTheme.typography.titleMedium) }
-                items(backups, key = { it.fp + "|" + it.chatId }) { b ->
+                items(backups, key = { it.fp + "|" + it.chatId }, contentType = { "row" }) { b ->
                     ListItem(headlineContent = { Text(File(b.path).name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text("${FileOps.formatSize(b.size)} • ${b.path}", maxLines = 1, overflow = TextOverflow.Ellipsis) })
                 }

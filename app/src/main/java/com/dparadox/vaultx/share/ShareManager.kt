@@ -7,6 +7,7 @@ import com.dparadox.vaultx.data.db.AccessLog
 import com.dparadox.vaultx.data.db.AppDatabase
 import com.dparadox.vaultx.data.db.ShareLink
 import com.dparadox.vaultx.data.files.FileOps
+import com.dparadox.vaultx.security.SecretRedactor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -79,7 +80,7 @@ class ShareManager(
 
     private fun log(id: String, ip: String, ua: String, event: String, detail: String) {
         scope.launch(Dispatchers.IO) {
-            runCatching { db.logDao().insert(AccessLog(linkId = id, ip = ip, userAgent = ua, event = event, detail = detail, at = System.currentTimeMillis())) }
+            runCatching { db.logDao().insert(AccessLog(linkId = id, ip = ip, userAgent = ua, event = event, detail = SecretRedactor.redact(detail), at = System.currentTimeMillis())) }
         }
     }
 

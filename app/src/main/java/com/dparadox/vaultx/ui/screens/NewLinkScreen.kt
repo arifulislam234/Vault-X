@@ -133,7 +133,7 @@ fun NewLinkScreen(nav: NavController, main: MainViewModel) {
                         leadingContent = { Icon(Icons.Rounded.Storage, null) })
                 }
             } else {
-                items(entries, key = { it.path }) { f ->
+                items(entries, key = { it.path }, contentType = { "row" }) { f ->
                     ListItem(
                         modifier = Modifier.clickable { if (f.isDirectory) cur = f else toggle(f) },
                         headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },

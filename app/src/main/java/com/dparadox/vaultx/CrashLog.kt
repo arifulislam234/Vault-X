@@ -1,6 +1,7 @@
 package com.dparadox.vaultx
 
 import android.content.Context
+import com.dparadox.vaultx.security.SecretRedactor
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -23,7 +24,7 @@ object CrashLog {
                 val sw = StringWriter()
                 error.printStackTrace(PrintWriter(sw))
                 val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
-                File(app.filesDir, FILE_NAME).writeText("$stamp  thread=${thread.name}\n$sw")
+                File(app.filesDir, FILE_NAME).writeText(SecretRedactor.redact("$stamp  thread=${thread.name}\n$sw"))
             } catch (_: Throwable) {
             }
             if (previous != null) previous.uncaughtException(thread, error)
@@ -33,7 +34,7 @@ object CrashLog {
     /** The saved report, or null when the last run did not crash. */
     fun read(ctx: Context): String? = try {
         val f = File(ctx.filesDir, FILE_NAME)
-        (if (f.exists()) f.readText().trim().ifEmpty { null } else null) ?: readExitInfo(ctx)
+        (if (f.exists()) SecretRedactor.redact(f.readText()).trim().ifEmpty { null } else null) ?: readExitInfo(ctx)
     } catch (_: Throwable) {
         null
     }
@@ -57,7 +58,7 @@ object CrashLog {
             val trace = try {
                 info.traceInputStream?.use { s -> readableTrace(s.readBytes()) }
             } catch (_: Throwable) { null }
-            "$stamp  reason=${info.reason} (${info.description})\n${trace.orEmpty()}".trim()
+            SecretRedactor.redact("$stamp  reason=${info.reason} (${info.description})\n${trace.orEmpty()}").trim()
         } catch (_: Throwable) {
             null
         }
@@ -80,7 +81,7 @@ object CrashLog {
     fun note(ctx: Context, text: String) {
         try {
             val f = File(ctx.filesDir, FILE_NAME)
-            f.writeText((if (f.exists()) f.readText() + "\n\n" else "") + text)
+            f.writeText(SecretRedactor.redact((if (f.exists()) f.readText() + "\n\n" else "") + text))
         } catch (_: Throwable) {
         }
     }

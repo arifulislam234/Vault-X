@@ -38,8 +38,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.dparadox.vaultx.data.files.FileKind
 import com.dparadox.vaultx.data.files.FileOps
+import com.dparadox.vaultx.ui.components.MarinFace
+import com.dparadox.vaultx.ui.components.MarinFaces
 import com.dparadox.vaultx.ui.theme.LocalUiStyle
 import com.dparadox.vaultx.ui.theme.UiStyle
 import kotlinx.coroutines.Dispatchers
@@ -116,7 +119,12 @@ fun FileThumb(f: File, size: Int) {
     val kind = FileOps.kind(f)
     val m = Modifier.size(size.dp).clip(RoundedCornerShape(12.dp))
     when (kind) {
-        FileKind.IMAGE, FileKind.VIDEO -> AsyncImage(f, null, m, contentScale = ContentScale.Crop)
+        FileKind.IMAGE, FileKind.VIDEO -> AsyncImage(
+            // Decode near display size (not full photo) and skip crossfade:
+            // full-size decodes + fade animations are the main scroll jank.
+            model = ImageRequest.Builder(ctx).data(f).size(size * 3).crossfade(false).build(),
+            contentDescription = null, modifier = m, contentScale = ContentScale.Crop
+        )
         FileKind.APK -> {
             val bmp by produceState<ImageBitmap?>(null, f.path) { value = apkIcon(ctx, f)?.asImageBitmap() }
             bmp?.let { Image(it, null, Modifier.size(size.dp)) } ?: Tile(Icons.Rounded.Android, Color(0xFF3DDC84), m, size)
@@ -131,7 +139,9 @@ fun FileThumb(f: File, size: Int) {
         }
         FileKind.ARCHIVE -> Tile(Icons.Rounded.FolderZip, Color(0xFF55706A), m, size)
         FileKind.TEXT -> Tile(Icons.Rounded.Description, Color(0xFF5C6BC0), m, size)
-        FileKind.DIR -> Box(m, Alignment.Center) { Icon(Icons.Rounded.Folder, null, tint = if (LocalUiStyle.current == UiStyle.DUAL_PANE) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, modifier = Modifier.size((size * 0.8f).dp)) }
+        FileKind.DIR -> if (LocalUiStyle.current == UiStyle.MARIN) {
+            Box(Modifier.size(size.dp), Alignment.Center) { MarinFace(MarinFaces.forLabel(f.name), size = (size * 0.92f).dp) }
+        } else Box(m, Alignment.Center) { Icon(Icons.Rounded.Folder, null, tint = if (LocalUiStyle.current == UiStyle.DUAL_PANE) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary, modifier = Modifier.size((size * 0.8f).dp)) }
         else -> Tile(Icons.Rounded.InsertDriveFile, Color(0xFF78909C), m, size)
     }
 }

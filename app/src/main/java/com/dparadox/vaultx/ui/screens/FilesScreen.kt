@@ -100,7 +100,9 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
     LaunchedEffect(cur?.path) { main.navScrolledAway = false }
     var confirmDelete by remember { mutableStateOf(false) }
     var cloneApkFile by remember { mutableStateOf<File?>(null) }
+    var mergeApkFile by remember { mutableStateOf<File?>(null) }
     var signApkFile by remember { mutableStateOf<File?>(null) }
+    var downgradeApkFile by remember { mutableStateOf<File?>(null) }
     DisposableEffect(Unit) { onDispose { main.forceHideNav = false } }
 
     // Back order (MP Manager style): search -> selection -> recents -> up one folder
@@ -266,11 +268,11 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
                 } else if (vm.grid) {
                     LazyVerticalGrid(GridCells.Adaptive(104.dp), contentPadding = PaddingValues(12.dp, 4.dp, 12.dp, 120.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        gridItems(listItems, key = { it.path }) { f -> GridCell(f, f.path in vm.selected, vm.selected.isNotEmpty(), { rowClick(f) }, { rowLong(f) }) }
+                        gridItems(listItems, key = { it.path }, contentType = { if (it.isDirectory) "dir" else "file" }) { f -> GridCell(f, f.path in vm.selected, vm.selected.isNotEmpty(), { rowClick(f) }, { rowLong(f) }) }
                     }
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-                        items(listItems, key = { it.path }) { f -> FileRow(f, f.path in vm.selected, vm.selected.isNotEmpty(), { rowClick(f) }, { rowLong(f) }) }
+                        items(listItems, key = { it.path }, contentType = { if (it.isDirectory) "dir" else "file" }) { f -> FileRow(f, f.path in vm.selected, vm.selected.isNotEmpty(), { rowClick(f) }, { rowLong(f) }) }
                     }
                 }
             }
@@ -328,16 +330,21 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
                     onSelectAll = { vm.selectAll() },
                     onPaste = if (vm.clip.isNotEmpty() && sel.all { it.isDirectory }) ({ vm.paste(sel) }) else null,
                     onCloneApk = { cloneApkFile = it },
-                    onSignApk = { signApkFile = it }
+                    onSignApk = { signApkFile = it },
+                    onDowngradeApk = { downgradeApkFile = it },
+                    onMergeApk = { mergeApkFile = it },
+                    onViewApkContents = { nav.navigate("apkcontents/" + com.dparadox.vaultx.ui.Nav.enc(it.path)) }
                 ),
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
             )
         }
-        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (selecting) 84.dp else if (main.navShown) 100.dp else 16.dp))
+        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = if (selecting) 96.dp else if (main.navShown) 112.dp else 16.dp))
     }
 
     cloneApkFile?.let { f -> CloneApkDialog(CloneSource(f, false, f.nameWithoutExtension, null)) { cloneApkFile = null } }
     signApkFile?.let { f -> SignApkDialog(f) { signApkFile = null } }
+    downgradeApkFile?.let { f -> DowngradeApkDialog(f, onDismiss = { downgradeApkFile = null }) }
+    mergeApkFile?.let { f -> MergeApkDialog(f) { mergeApkFile = null } }
 
     if (managePlaces) {
         ManagePlacesDialog(
@@ -399,7 +406,7 @@ private fun RecentsList(vm: FilesViewModel, onBack: () -> Unit, open: (File) -> 
             }
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-                items(files, key = { "rec" + it.path }) { f -> FileRow(f, false, false, { open(f) }, {}) }
+                items(files, key = { "rec" + it.path }, contentType = { "file" }) { f -> FileRow(f, false, false, { open(f) }, {}) }
             }
         }
     }
@@ -418,7 +425,7 @@ private fun ManagePlacesDialog(vm: FilesViewModel, onDismiss: () -> Unit, onOpen
             Column {
                 if (files.isEmpty()) Text("No saved places yet. Long-press a file or folder and tap Favorite to save it here.")
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(files, key = { "place" + it.path }) { f ->
+                    items(files, key = { "place" + it.path }, contentType = { "row" }) { f ->
                         ListItem(
                             modifier = Modifier.clickable {
                                 if (f.isDirectory) onOpen(f) else vm.message = "Not a folder: ${f.name}"
@@ -476,12 +483,12 @@ private fun Dashboard(vm: FilesViewModel, nav: NavController, main: MainViewMode
         val favFiles = favs.map { File(it.path) }.filter { it.exists() }
         if (favFiles.isNotEmpty()) {
             item { VxSectionLabel("Favorites", Modifier.padding(horizontal = VxSpace.screen)) }
-            items(favFiles, key = { "f" + it.path }) { f -> FileRow(f, false, false, { open(f) }, {}) }
+            items(favFiles, key = { "f" + it.path }, contentType = { "row" }) { f -> FileRow(f, false, false, { open(f) }, {}) }
         }
         val recFiles = recents.map { File(it.path) }.filter { it.exists() }
         if (recFiles.isNotEmpty()) {
             item { VxSectionLabel("Recent", Modifier.padding(horizontal = VxSpace.screen)) }
-            items(recFiles, key = { "r" + it.path }) { f -> FileRow(f, false, false, { open(f) }, {}) }
+            items(recFiles, key = { "r" + it.path }, contentType = { "row" }) { f -> FileRow(f, false, false, { open(f) }, {}) }
         }
     }
 }
@@ -515,6 +522,15 @@ private fun StorageCard(v: FileOps.Volume, onBrowse: () -> Unit, onCloud: () -> 
                 Text(v.name.uppercase(), style = VxOverline, color = heroFg.copy(alpha = 0.78f))
                 Text(FileOps.formatSize(v.total - v.free), style = MaterialTheme.typography.headlineMedium, color = heroFg, maxLines = 1)
                 Text("${FileOps.formatSize(v.free)} free of ${FileOps.formatSize(v.total)}", style = MaterialTheme.typography.bodySmall, color = heroFg.copy(alpha = 0.80f))
+            }
+            if (LocalUiStyle.current == UiStyle.MARIN) {
+                Spacer(Modifier.width(VxSpace.md))
+                MarinHeroImage(
+                    modifier = Modifier
+                        .width(104.dp)
+                        .height(148.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                )
             }
         }
         Spacer(Modifier.height(VxSpace.lg))
@@ -695,14 +711,24 @@ private fun FileNameText(
 fun FileRow(f: File, selected: Boolean, selecting: Boolean, onClick: () -> Unit, onLong: () -> Unit) {
     val style = LocalUiStyle.current
     val purple = style == UiStyle.PURPLE_DARK
-    val d = dateFmt.format(Date(f.lastModified()))
+    // Stat calls (lastModified/length/canRead...) are syscalls; cache the
+    // formatted meta per path so recompositions (selection toggles etc.)
+    // do not re-stat every visible row on the main thread.
+    val meta = remember(f.path) {
+        Triple(
+            dateFmt.format(Date(f.lastModified())),
+            if (f.isDirectory) "" else FileOps.formatSize(f.length()),
+            buildString {
+                append(if (f.canRead()) "r" else "-")
+                append(if (f.canWrite()) "w" else "-")
+                append(if (f.canExecute()) "x" else "-")
+                append(if (f.isDirectory) "rwx---" else "rw----")
+            }
+        )
+    }
+    val d = meta.first
     if (style == UiStyle.CYAN_PRO) {
-        val perm = buildString {
-            append(if (f.canRead()) "r" else "-")
-            append(if (f.canWrite()) "w" else "-")
-            append(if (f.canExecute()) "x" else "-")
-            append(if (f.isDirectory) "rwx---" else "rw----")
-        }
+        val perm = meta.third
         Row(
             Modifier.fillMaxWidth()
                 .background(
@@ -719,7 +745,7 @@ fun FileRow(f: File, selected: Boolean, selecting: Boolean, onClick: () -> Unit,
                 FileNameText(f.name, MaterialTheme.typography.titleSmall)
                 Text(
                     if (f.isDirectory) "$d   $perm"
-                    else "$d   ${FileOps.formatSize(f.length())}   $perm",
+                    else "$d   ${meta.second}   $perm",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -749,7 +775,7 @@ fun FileRow(f: File, selected: Boolean, selecting: Boolean, onClick: () -> Unit,
                 FileNameText(f.name, MaterialTheme.typography.titleSmall)
                 Text(
                     if (f.isDirectory) "Folder | $d"
-                    else "${f.extension.uppercase().ifBlank { "File" }} | ${FileOps.formatSize(f.length())} | $d",
+                    else "${f.extension.uppercase().ifBlank { "File" }} | ${meta.second} | $d",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -768,7 +794,7 @@ fun FileRow(f: File, selected: Boolean, selecting: Boolean, onClick: () -> Unit,
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLong),
         headlineContent = { FileNameText(f.name, MaterialTheme.typography.bodyLarge) },
         supportingContent = {
-            Text(if (f.isDirectory) d else "${FileOps.formatSize(f.length())} • $d")
+            Text(if (f.isDirectory) d else "${meta.second} • $d")
         },
         leadingContent = { FileThumb(f, 44) },
         trailingContent = { if (selecting) Checkbox(selected, null) },
@@ -784,7 +810,7 @@ private fun GridCell(f: File, selected: Boolean, selecting: Boolean, onClick: ()
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         FileThumb(f, 84)
-        Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+        Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -875,7 +901,11 @@ private fun QuickTile(icon: androidx.compose.ui.graphics.vector.ImageVector, lab
             .padding(vertical = 14.dp, horizontal = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        VxIconTile(icon = icon, tint = tint, size = 40.dp)
+        if (LocalUiStyle.current == UiStyle.MARIN) {
+            MarinFace(MarinFaces.forLabel(label), size = 46.dp)
+        } else {
+            VxIconTile(icon = icon, tint = tint, size = 40.dp)
+        }
         Spacer(Modifier.height(8.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -997,7 +1027,7 @@ fun FolderPickerDialog(start: File, root: File, onDismiss: () -> Unit, onPick: (
                     ListItem(modifier = Modifier.clickable { cur.parentFile?.let { cur = it } },
                         headlineContent = { Text("..  (up)") }, leadingContent = { Icon(Icons.Rounded.ArrowUpward, null) })
                 }
-                items(dirs, key = { it.path }) { d ->
+                items(dirs, key = { it.path }, contentType = { "row" }) { d ->
                     ListItem(modifier = Modifier.clickable { cur = d },
                         headlineContent = { Text(d.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         leadingContent = { Icon(Icons.Rounded.Folder, null) })
@@ -1098,7 +1128,7 @@ private fun DualPaneBrowser(
         label = "dualBottom"
     )
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1285,13 +1315,13 @@ private fun DualPane(
                 )
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 8.dp)) {
                 dir.parentFile?.let { parent ->
                     item(key = "up$pane") {
                         DualRow(parent, "..", false, vm.selected.isNotEmpty(), { onClick(parent) }, {})
                     }
                 }
-                items(items, key = { "p$pane" + it.path }) { f ->
+                items(items, key = { "p$pane" + it.path }, contentType = { if (it.isDirectory) "dir" else "file" }) { f ->
                     DualRow(f, f.name, f.path in vm.selected, vm.selected.isNotEmpty(), { onClick(f) }, { onLong(f) })
                 }
                 if (items.isEmpty()) item(key = "empty$pane") {
@@ -1342,10 +1372,12 @@ private fun DualRow(f: File, label: String, selected: Boolean, selecting: Boolea
             // No subtitle on the ".." row: the parent folder's date there
             // only reads as if it belonged to the entry above it.
             if (!isUp) Text(
-                buildString {
-                    append(dateFmt.format(Date(f.lastModified())))
-                    if (!f.isDirectory) append("  ").append(FileOps.formatSize(f.length()))
-                    if (symlink) append("  \u2022 Link")
+                remember(f.path, symlink) {
+                    buildString {
+                        append(dateFmt.format(Date(f.lastModified())))
+                        if (!f.isDirectory) append("  ").append(FileOps.formatSize(f.length()))
+                        if (symlink) append("  \u2022 Link")
+                    }
                 },
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
                 color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)

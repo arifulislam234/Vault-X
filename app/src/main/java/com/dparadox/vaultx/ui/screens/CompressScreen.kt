@@ -106,7 +106,7 @@ fun CompressScreen(nav: NavController) {
                     Button({ showPicker = true }, enabled = !running) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(4.dp)); Text("Add") }
                 }
             }
-            items(picked, key = { it.path }) { f ->
+            items(picked, key = { it.path }, contentType = { "row" }) { f ->
                 ListItem(
                     headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text("${FileOps.formatSize(f.length())} · ${if (MediaCompress.isVideo(f)) "video" else "photo"}") },

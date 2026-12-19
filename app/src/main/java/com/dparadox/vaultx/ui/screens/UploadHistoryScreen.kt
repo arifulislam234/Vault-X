@@ -96,13 +96,13 @@ fun UploadHistoryScreen(nav: NavController) {
         if (targets.size > 1) {
             LazyRow(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { FilterChip(channel.isEmpty(), { channel = "" }, { Text("All channels") }) }
-                items(targets, key = { it.chatId }) { t -> FilterChip(channel == t.chatId, { channel = if (channel == t.chatId) "" else t.chatId }, { Text(t.title, maxLines = 1) }) }
+                items(targets, key = { it.chatId }, contentType = { "row" }) { t -> FilterChip(channel == t.chatId, { channel = if (channel == t.chatId) "" else t.chatId }, { Text(t.title, maxLines = 1) }) }
             }
         }
         HorizontalDivider()
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
             if (shown.isEmpty()) item { Text("Nothing here yet.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.outline) }
-            items(shown, key = { it.key }) { r ->
+            items(shown, key = { it.key }, contentType = { "row" }) { r ->
                 ListItem(
                     headlineContent = { Text(r.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = {

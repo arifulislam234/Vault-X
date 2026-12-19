@@ -318,7 +318,7 @@ fun DriveScreen(nav: NavController) {
                     error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
                     LazyColumn(Modifier.weight(1f)) {
                         if (!loading && entries.isEmpty() && error == null) item { Text("This folder is empty.", Modifier.padding(16.dp)) }
-                        items(entries, key = { it.id }) { f ->
+                        items(entries, key = { it.id }, contentType = { "row" }) { f ->
                             var menu by remember { mutableStateOf(false) }
                             ListItem(
                                 modifier = Modifier.clickable { if (f.isFolder) { searching = false; path.add(f) } else openWith(f) },
@@ -512,7 +512,7 @@ private fun TrashList(
         error?.let { Text(it, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
         LazyColumn(Modifier.weight(1f)) {
             if (!loading && items.isEmpty() && error == null) item { Text("The trash is empty.", Modifier.padding(16.dp)) }
-            items(items, key = { it.id }) { f ->
+            items(items, key = { it.id }, contentType = { "row" }) { f ->
                 var menu by remember { mutableStateOf(false) }
                 ListItem(
                     leadingContent = { Icon(if (f.isFolder) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, null) },

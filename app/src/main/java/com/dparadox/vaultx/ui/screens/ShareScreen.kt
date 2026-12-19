@@ -98,7 +98,7 @@ fun ShareScreen(main: MainViewModel, nav: androidx.navigation.NavController) {
                     )
                 }
             }
-            items(links, key = { it.id }) { l ->
+            items(links, key = { it.id }, contentType = { "row" }) { l ->
                 VxCard(Modifier.fillMaxWidth().padding(horizontal = VxSpace.screen)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

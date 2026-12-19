@@ -147,7 +147,7 @@ private fun ReadyView(s: CacheState.Ready, canClean: Boolean, onClean: (Set<Stri
         return
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
-        items(shown, key = { it.pkg }) { a ->
+        items(shown, key = { it.pkg }, contentType = { "row" }) { a ->
             val checked = a.pkg in sel
             ListItem(
                 modifier = Modifier.clickable { sel = if (checked) sel - a.pkg else sel + a.pkg },
@@ -208,7 +208,7 @@ private fun AppList(apps: List<AppCache>, cleaned: Boolean) {
         return
     }
     LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
-        items(apps, key = { it.pkg }) { a ->
+        items(apps, key = { it.pkg }, contentType = { "row" }) { a ->
             ListItem(
                 leadingContent = { AppIcon(a.pkg) },
                 headlineContent = { Text(a.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -233,9 +233,13 @@ private fun AppList(apps: List<AppCache>, cleaned: Boolean) {
 @Composable
 private fun AppIcon(pkg: String) {
     val ctx = LocalContext.current
-    val bmp by produceState<ImageBitmap?>(null, pkg) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { ctx.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+    val bmp by produceState<ImageBitmap?>(ThumbCache.get("appicon:$pkg")?.asImageBitmap(), pkg) {
+        if (value == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { ctx.packageManager.getApplicationIcon(pkg).toBitmap(96, 96) }.getOrNull()
+            }
+            if (loaded != null) ThumbCache.put("appicon:$pkg", loaded)
+            value = loaded?.asImageBitmap()
         }
     }
     Box(Modifier.size(40.dp), Alignment.Center) {

@@ -1,6 +1,56 @@
 # Vault X – changelog
 
-Newest first. The core features are described in [README.md](README.md).
+Newest first. The features themselves are described in [README.md](README.md).
+
+> Versions after v0.2.0 are in development / personal builds until published. The latest public release is v0.2.0.
+
+## v0.4.3
+- **VaultX Installer now appears in the chooser** when opening `.apk` / `.apks` / `.apkm` / `.xapk` from other file managers (e.g. Cx). Android's `pathPattern` does not backtrack over dots in a file name, so names like `Claude_1.261217.19_merged.apk` never matched; patterns now cover 0–6 extra dots for every extension, plus package-archive and octet-stream intent filters.
+- **Smooth scrolling on every screen**: Liquid Glass backdrop/shine redraws are quantized, app icons are cached in APK Manager and Cache Cleaner, file-row stat calls are remembered per path, thumbnails decode near display size with crossfade off, and large lists/grids declare `contentType`.
+
+## v0.4.2
+- **Split install fixed on ROMs without `pm install-multiple`** (e.g. some Realme ROMs answered "Unknown command: install-multiple"). Split install now uses an install session — `pm install-create` → `pm install-write` per staged split → `pm install-commit`, with `pm install-abandon` cleanup on failure. Applies in APK Manager and in VaultX Installer; Merge remains the fallback.
+
+## v0.4.1
+- **View APK contents**: browse inside an APK (folder tree, file search, sizes), preview text and images, extract selected files to `Download/VaultX_APKs/extracted/`, and read `AndroidManifest.xml` decoded into readable XML. Available from APK Manager, Files/Library and VaultX Installer. Read-only, no new library (dex/smali viewing not included).
+
+## v0.4.0
+- **Split install**: install `.apks` / `.apkm` / `.xapk` bundles directly through Shizuku (or Root), original signature kept, other-CPU splits skipped, Merge offered as fallback.
+- **VaultX Installer**: Vault X registers as an installer for `.apk` / `.apks` / `.apkm` / `.xapk` opened from other apps — "VaultX Installer, powered by Shizuku" with Install, Downgrade, Merge, Clone and View contents.
+- **App details**: permissions (granted/denied), activities/services/receivers/providers, signature SHA-256, install/update dates, min/target SDK.
+- **Batch uninstall**, **freeze/unfreeze**, and **clear data / clear cache** for other apps through Shizuku (or Root).
+- **APK compare**: version, size, package, SDK, signature match and permissions difference between two APK files.
+- Single APKs can also be installed through Shizuku from APK Manager.
+
+## v0.3.2
+- **Split-APK Merge**: merge a `.apks` / `.apkm` / `.xapk` bundle into one standalone APK (ARSCLib merge engine), signed V1+V2+V3 with the VaultX key, saved to `Download/VaultX_APKs/<name>_merged.apk`; other-CPU splits are skipped and reported.
+- APK Manager now lists `.apks` / `.apkm` / `.xapk` bundles with app name, version and icon; tapping a bundle (or its menu) offers Merge, and Files/Library show the same option.
+
+## v0.3.1
+- **Downgrade SELinux fix**: `system_server` cannot read APKs from shared storage (fuse), so the APK is staged to `/data/local/tmp/` through the privileged shell before `pm install -d -r` and removed afterwards. File names with spaces/parentheses are quoted safely.
+- Downgrade errors are trimmed: friendly summary first, stack traces and duplicate lines removed, raw output capped and scrollable in the dialog.
+
+## v0.3.0
+- **APK Downgrade** in APK Manager: force-downgrade an installed app to an older APK keeping its data, through Shizuku (or Root) with `pm install -d -r`. Entry points in Installed apps, APK files and Files/Library; installed vs APK version shown with clear warnings (signature must match, newer data can crash the older version, system apps may refuse, split apps unsupported).
+- Marin card text clipping fixed (no fixed heights, labels wrap).
+- Bottom navigation / toast overlap fixed (snackbars sit above the bottom bar and navigation bar).
+- Dual-Pane keyboard overlay fixed (`imePadding`, pane content padding; back behavior unchanged).
+- Secret redactor: bot tokens, API hashes/keys, passwords, bearer tokens and similar values are redacted from crash logs, tunnel errors and share access logs.
+- README synced with the five UI styles and Downgrade.
+
+## v0.2.5
+- **Marin UI** (fifth identity): pink anime theme with Marin faces on buttons, cards, rows and toggles — toggle OFF shows an upset grayscale face, ON a happy one; large Marin hero card; Light/Dark/AMOLED + Liquid Glass like every style; high-resolution expression faces.
+- Personal edition at this stage; not published yet.
+
+## v0.2.0
+- Four complete UI styles — **Main**, **Purple Dark**, **Cyan Pro / Root Files**, **Dual-Pane** — each covering every screen, with Light/Dark/AMOLED + Liquid Glass, a distinct hero-card design per style and a theme-aware in-app logo. Tagline: "Same app but multiple identity."
+- Dual-Pane browser with independent panes, Copy/Move to the other pane, root `/` and `/system` browsing with Root/Shizuku, and back navigation that never ejects to the dashboard.
+- APK Clone (new package/app name, manifest/authority/permission rewrite, re-sign) and APK Sign (V1/V2/V3 in any combination, persistent keystore).
+- Upgraded text editor: syntax highlighting, line numbers, bracket matching, indent guides, find & replace, undo/redo, wrap, font size, go-to-line; opens from other apps as "Vault X Editor".
+- PDF/image pinch zoom anchored to the fingers; PDF zoom/rotate; rename selects only the base name.
+- Drawer navigation; crash fix for Compose state read on an IO thread.
+- Latest public release.
+
 
 ## v0.1.23 changes
 - **File picker for other apps:** when another app asks for a file (the system "choose a file" screen, `ACTION_GET_CONTENT` / `ACTION_OPEN_DOCUMENT`), Vault X can answer with its own screens instead of the plain system list. In the system picker open the side menu and choose **Vault X** under "Open from" (apps that use `OPEN_DOCUMENT` show a chooser first). Home, folders, search, Images / Videos / Audio / APK / Documents and your shortcuts all work; tap a file to return it, or (when the other app allows several files) tick files and press **Select**. Only the file types the other app asks for are listed. Back cancels. The file goes back as a read-only `content://` link; nothing is copied.

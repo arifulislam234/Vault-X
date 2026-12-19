@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.dparadox.vaultx.data.files.FileOps
 import com.dparadox.vaultx.ui.MainViewModel
 import com.dparadox.vaultx.ui.LocalPicker
@@ -181,7 +182,9 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
     var transfer by remember { mutableStateOf<Pair<Boolean, List<File>>?>(null) }   // (isMove, files) waiting for a target folder
     var renameFile by remember { mutableStateOf<File?>(null) }
     var cloneApkFile by remember { mutableStateOf<File?>(null) }
+    var mergeApkFile by remember { mutableStateOf<File?>(null) }
     var signApkFile by remember { mutableStateOf<File?>(null) }
+    var downgradeApkFile by remember { mutableStateOf<File?>(null) }
     var infoFile by remember { mutableStateOf<File?>(null) }
     var extractToFile by remember { mutableStateOf<File?>(null) }
     var compressing by remember { mutableStateOf<List<File>?>(null) }
@@ -255,7 +258,10 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
                     onSendVia = { sendViaOtherApps(ctx, sel) },
                     onSelectAll = { selected = visible.map { it.path }.toSet() },
                     onCloneApk = { cloneApkFile = it },
-                    onSignApk = { signApkFile = it }
+                    onSignApk = { signApkFile = it },
+                    onDowngradeApk = { downgradeApkFile = it },
+                    onMergeApk = { mergeApkFile = it },
+                    onViewApkContents = { nav.navigate("apkcontents/" + com.dparadox.vaultx.ui.Nav.enc(it.path)) }
                 ),
                 Modifier.navigationBarsPadding().padding(12.dp)
             )
@@ -308,6 +314,8 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
     }
     cloneApkFile?.let { f -> CloneApkDialog(CloneSource(f, false, f.nameWithoutExtension, null)) { cloneApkFile = null } }
     signApkFile?.let { f -> SignApkDialog(f) { signApkFile = null } }
+    downgradeApkFile?.let { f -> DowngradeApkDialog(f, onDismiss = { downgradeApkFile = null }) }
+    mergeApkFile?.let { f -> MergeApkDialog(f) { mergeApkFile = null } }
     renameFile?.let { f ->
         InputDialog("Rename", f.name, { renameFile = null }, selectBaseName = !f.isDirectory) { name ->
             renameFile = null
@@ -357,7 +365,7 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
 private fun FolderList(folders: List<FolderGroup>, loading: Boolean, onOpen: (FolderGroup) -> Unit, onLong: (FolderGroup) -> Unit) {
     if (folders.isEmpty()) { EmptyHint(loading); return }
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(folders, key = { it.path }) { g ->
+        items(folders, key = { it.path }, contentType = { "folder" }) { g ->
             ListItem(
                 modifier = Modifier.combinedClickable(onClick = { onOpen(g) }, onLongClick = { onLong(g) }),
                 headlineContent = { Text(g.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -382,10 +390,13 @@ private fun FileCollection(
             GridCells.Adaptive(104.dp), contentPadding = PaddingValues(8.dp, 8.dp, 8.dp, 24.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            gridItems(files, key = { it.path }) { f ->
+            gridItems(files, key = { it.path }, contentType = { "media" }) { f ->
                 val on = f.path in selected
                 Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = { click(f) }, onLongClick = { onToggle(f) })) {
-                    AsyncImage(f, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    AsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current).data(f).size(360).crossfade(false).build(),
+                        contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop
+                    )
                     if (spec.kind == "video") Icon(
                         Icons.Rounded.PlayCircle, null, Modifier.align(Alignment.Center).size(28.dp),
                         tint = androidx.compose.ui.graphics.Color.White
@@ -401,12 +412,12 @@ private fun FileCollection(
         }
     } else {
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-            items(files, key = { it.path }) { f ->
+            items(files, key = { it.path }, contentType = { "file" }) { f ->
                 val on = f.path in selected
                 ListItem(
                     modifier = Modifier.combinedClickable(onClick = { click(f) }, onLongClick = { onToggle(f) }),
                     headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = { Text("${FileOps.formatSize(f.length())} • ${f.parent.orEmpty()}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(remember(f.path) { "${FileOps.formatSize(f.length())} • ${f.parent.orEmpty()}" }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     leadingContent = { FileThumb(f, 44) },
                     trailingContent = { if (selecting) Checkbox(on, null) },
                     colors = ListItemDefaults.colors(containerColor = if (on) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)

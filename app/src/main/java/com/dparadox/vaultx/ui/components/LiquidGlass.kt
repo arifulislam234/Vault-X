@@ -9,7 +9,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -41,7 +43,7 @@ fun Modifier.liquidGlassSurface(shape: Shape): Modifier = composed {
     val glass = LocalVxGlass.current
     val dark = LocalVxDark.current
     val transition = rememberInfiniteTransition(label = "liquid_glass_sheen")
-    val sheen by transition.animateFloat(
+    val sheenAnim = transition.animateFloat(
         initialValue = -0.35f,
         targetValue = 1.35f,
         animationSpec = infiniteRepeatable(
@@ -50,6 +52,8 @@ fun Modifier.liquidGlassSurface(shape: Shape): Modifier = composed {
         ),
         label = "sheen_pos",
     )
+    // Quantized: every glass card animating every frame killed list scrolling.
+    val sheen by remember { derivedStateOf { (sheenAnim.value * 40f).toInt() / 40f } }
 
     val glassFill = Brush.linearGradient(
         colors = listOf(glass.bg, glass.bgStrong, glass.bg)

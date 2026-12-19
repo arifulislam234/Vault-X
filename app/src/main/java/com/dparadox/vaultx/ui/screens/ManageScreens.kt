@@ -50,7 +50,7 @@ fun TrashScreen(nav: NavController) {
         Bar("Recycle bin", nav) { TextButton({ scope.launch { sl.trash.empty() } }, enabled = items.isNotEmpty()) { Text("Empty") } }
         if (items.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Recycle bin is empty") }
         LazyColumn {
-            items(items, key = { it.id }) { i ->
+            items(items, key = { it.id }, contentType = { "row" }) { i ->
                 ListItem(
                     headlineContent = { Text(i.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text("${FileOps.formatSize(i.size)} • from ${i.originalPath.substringBeforeLast('/')}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -105,7 +105,7 @@ fun VaultScreen(nav: NavController) {
             Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
         if (items.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Vault is empty") }
         LazyColumn {
-            items(items, key = { it.id }) { i ->
+            items(items, key = { it.id }, contentType = { "row" }) { i ->
                 ListItem(
                     headlineContent = { Text(i.originalName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text(FileOps.formatSize(i.size)) },
@@ -175,7 +175,7 @@ fun AnalyzerScreen(nav: NavController) {
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn {
-            items(result.filter { it.second.path !in removed }, key = { it.second.path }) { (info, f) ->
+            items(result.filter { it.second.path !in removed }, key = { it.second.path }, contentType = { "row" }) { (info, f) ->
                 ListItem(
                     headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text("$info • ${f.parent}", maxLines = 1, overflow = TextOverflow.Ellipsis) },

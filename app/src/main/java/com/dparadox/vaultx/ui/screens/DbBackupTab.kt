@@ -2,6 +2,8 @@
 
 package com.dparadox.vaultx.ui.screens
 
+import com.dparadox.vaultx.ui.components.VxSwitch
+
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -234,7 +236,7 @@ fun DbBackupTab(sl: ServiceLocator) {
                             Text("Auto upload to Telegram", style = MaterialTheme.typography.titleSmall)
                             Text("Uploads and pins a fresh copy, the previous pin is replaced.", style = MaterialTheme.typography.bodySmall)
                         }
-                        Switch(autoOn, { v -> scope.launch { sl.settings.setDbAutoEnabled(v); DbBackupScheduler.apply(ctx, sl.settings) } })
+                        VxSwitch(autoOn, { v -> scope.launch { sl.settings.setDbAutoEnabled(v); DbBackupScheduler.apply(ctx, sl.settings) } })
                     }
                     if (autoOn) IntervalPicker(autoInt) { v -> scope.launch { sl.settings.setDbAutoInterval(v); DbBackupScheduler.apply(ctx, sl.settings) } }
                 }
@@ -256,7 +258,7 @@ fun DbBackupTab(sl: ServiceLocator) {
                     }
                 }, enabled = !busy) { Icon(Icons.Rounded.Search, null); Spacer(Modifier.width(6.dp)); Text("Scan backup folders") }
             }
-            items(waiting, key = { "q" + it.id }) { q ->
+            items(waiting, key = { "q" + it.id }, contentType = { "row" }) { q ->
                 ListItem(headlineContent = { Text(File(q.path).name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingContent = { Text(q.status + (q.error?.let { " — $it" } ?: "")) })
             }

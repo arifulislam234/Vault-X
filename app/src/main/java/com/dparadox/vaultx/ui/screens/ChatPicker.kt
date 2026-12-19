@@ -168,7 +168,7 @@ fun UploadTargetDialog(sl: ServiceLocator, count: Int, onDismiss: () -> Unit, on
         text = {
             Column {
                 LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    items(list, key = { it.chatId }) { t ->
+                    items(list, key = { it.chatId }, contentType = { "row" }) { t ->
                         ListItem(
                             modifier = Modifier.clickable { ticked = if (t.chatId in ticked) ticked - t.chatId else ticked + t.chatId },
                             headlineContent = { Text(t.title, maxLines = 1) },
@@ -210,7 +210,7 @@ fun ChannelsDialog(sl: ServiceLocator, onDismiss: () -> Unit) {
                 )
                 LazyColumn(Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (targets.isEmpty()) item { Text("No channel added yet.", style = MaterialTheme.typography.bodySmall) }
-                    items(targets, key = { it.chatId }) { t ->
+                    items(targets, key = { it.chatId }, contentType = { "row" }) { t ->
                         val fs = folders.filter { it.chatId == t.chatId }
                         OutlinedCard(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -139,7 +139,7 @@ object ApkCloneSign {
         out
     }
 
-    private fun signFile(ctx: Context, input: File, output: File, schemes: Schemes, minSdk: Int?) {
+    internal fun signFile(ctx: Context, input: File, output: File, schemes: Schemes, minSdk: Int?) {
         val (privateKey, cert) = signingKey(ctx)
         val signerConfig = ApkSigner.SignerConfig.Builder("vaultx", privateKey, listOf(cert)).build()
         val builder = ApkSigner.Builder(listOf(signerConfig))
@@ -369,7 +369,7 @@ object ApkCloneSign {
         if (changed) runCatching { table.refresh() }
     }
 
-    private fun stripSignatureEntries(module: ApkModule) {
+    internal fun stripSignatureEntries(module: ApkModule) {
         runCatching { module.apkSignatureBlock = null }
         val archive = module.zipEntryMap
         val signatures = runCatching { archive.listInputSources() }.getOrNull().orEmpty()

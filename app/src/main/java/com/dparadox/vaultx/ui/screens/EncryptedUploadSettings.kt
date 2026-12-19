@@ -2,6 +2,8 @@
 
 package com.dparadox.vaultx.ui.screens
 
+import com.dparadox.vaultx.ui.components.VxSwitch
+
 import android.os.Environment
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
@@ -65,7 +67,7 @@ internal fun EncryptedUploadControls(sl: ServiceLocator) {
 
     Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Encrypt every upload", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(enabled, { on ->
+        VxSwitch(enabled, { on ->
             if (!on) {
                 scope.launch { s.setEncEnabled(false) }
                 toast("New uploads are not encrypted. Files uploaded before stay encrypted, so keep your keystore file.")

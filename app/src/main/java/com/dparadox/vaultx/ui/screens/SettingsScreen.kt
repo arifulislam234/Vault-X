@@ -2,6 +2,8 @@
 
 package com.dparadox.vaultx.ui.screens
 
+import com.dparadox.vaultx.ui.components.VxSwitch
+
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -38,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.dparadox.vaultx.VaultXApp
 import com.dparadox.vaultx.data.db.BackupFolder
+import com.dparadox.vaultx.ui.components.MarinFace
+import com.dparadox.vaultx.ui.components.MarinFaces
+import com.dparadox.vaultx.ui.components.MarinToggle
 import com.dparadox.vaultx.work.BackupScheduler
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -54,10 +59,14 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
             // Pastel tints read well on dark; deepen them on light appearances.
             val tint = if (com.dparadox.vaultx.ui.theme.LocalVxDark.current) rawTint
                 else androidx.compose.ui.graphics.lerp(rawTint, Color.Black, 0.42f)
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = 0.22f)),
-                contentAlignment = Alignment.Center
-            ) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
+            if (com.dparadox.vaultx.ui.theme.LocalUiStyle.current == com.dparadox.vaultx.ui.theme.UiStyle.MARIN) {
+                MarinFace(MarinFaces.forLabel(title), size = 40.dp)
+            } else {
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(tint.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp)) }
+            }
             Spacer(Modifier.width(12.dp))
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         }
@@ -90,7 +99,18 @@ private fun sectionIcon(title: String): Pair<androidx.compose.ui.graphics.vector
 
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) { Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge); Switch(checked, onChange) }
+    Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (com.dparadox.vaultx.ui.theme.LocalUiStyle.current == com.dparadox.vaultx.ui.theme.UiStyle.MARIN) {
+            MarinFace(if (checked) MarinFaces.happy else MarinFaces.upset, size = 36.dp, grayscale = !checked)
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        if (com.dparadox.vaultx.ui.theme.LocalUiStyle.current == com.dparadox.vaultx.ui.theme.UiStyle.MARIN) {
+            MarinToggle(checked, onChange)
+        } else {
+            VxSwitch(checked, onChange)
+        }
+    }
 }
 
 @Composable
@@ -187,6 +207,14 @@ fun SettingsScreen(nav: NavController) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     RadioButton(selected = selected, onClick = null)
+                    if (uiStyleKey == "marin" || style == com.dparadox.vaultx.ui.theme.UiStyle.MARIN) {
+                        Spacer(Modifier.width(4.dp))
+                        MarinFace(
+                            MarinFaces.forLabel(style.label),
+                            size = 40.dp,
+                            grayscale = !selected
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(style.label, style = MaterialTheme.typography.titleSmall)

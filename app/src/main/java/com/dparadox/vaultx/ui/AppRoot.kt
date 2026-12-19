@@ -72,6 +72,9 @@ import com.dparadox.vaultx.VaultXApp
 import com.dparadox.vaultx.data.files.FileKind
 import com.dparadox.vaultx.data.files.FileOps
 import com.dparadox.vaultx.ui.components.LocalOpenDrawer
+import com.dparadox.vaultx.ui.components.MarinFace
+import com.dparadox.vaultx.ui.components.MarinFaces
+import com.dparadox.vaultx.ui.components.MarinHeroImage
 import com.dparadox.vaultx.ui.components.VxLogoMark
 import com.dparadox.vaultx.ui.screens.*
 import kotlinx.coroutines.launch
@@ -196,6 +199,7 @@ fun AppRoot() {
         composable("cloudmedia") { CloudMediaScreen(nav) }
         composable("cache") { CacheCleanerScreen(nav) }
         composable("apks") { ApkManagerScreen(nav) }
+        composable("apkcontents/{p}", arg) { ApkContentsScreen(Nav.dec(it.arguments?.getString("p")), nav) }
         composable("pdftools") { PdfToolsScreen(nav) }
         composable("compress") { CompressScreen(nav) }
     }
@@ -282,7 +286,7 @@ fun MainScaffold(nav: NavController, main: MainViewModel) {
                     )
                 } else {
                     PurpleDrawer(
-                        subtitle = if (style == UiStyle.DUAL_PANE) "Dual-Pane" else "Modern Purple Dark",
+                        subtitle = when (style) { UiStyle.DUAL_PANE -> "Dual-Pane"; UiStyle.MARIN -> "Marin"; else -> "Modern Purple Dark" },
                         tab = tab,
                         onFiles = { drawerFiles(it) },
                         onHistory = { drawerRoute("history") },
@@ -365,8 +369,19 @@ private fun PurpleDrawer(subtitle: String, tab: Int, onFiles: (String) -> Unit, 
             Modifier.fillMaxHeight().verticalScrollCompat().padding(horizontal = 16.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            if (LocalUiStyle.current == UiStyle.MARIN) {
+                MarinHeroImage(
+                    Modifier.fillMaxWidth().height(150.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                )
+                Spacer(Modifier.height(14.dp))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                VxLogoMark(size = 44.dp)
+                if (LocalUiStyle.current == UiStyle.MARIN) {
+                    MarinFace(MarinFaces.love, size = 48.dp)
+                } else {
+                    VxLogoMark(size = 44.dp)
+                }
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Vault X", style = MaterialTheme.typography.titleLarge)
@@ -585,12 +600,14 @@ private fun VxFloatingBottomBar(
         UiStyle.DUAL_PANE -> 12.dp
         UiStyle.CYAN_PRO -> 18.dp
         UiStyle.PURPLE_DARK -> 24.dp
+        UiStyle.MARIN -> 30.dp
         UiStyle.MAIN -> VxRadius.Hero
     })
     val pillShape = RoundedCornerShape(when (style) {
         UiStyle.DUAL_PANE -> 10.dp
         UiStyle.CYAN_PRO -> 14.dp
         UiStyle.PURPLE_DARK -> 18.dp
+        UiStyle.MARIN -> 24.dp
         UiStyle.MAIN -> VxRadius.Tile
     })
     Row(
@@ -618,6 +635,7 @@ private fun VxFloatingBottomBar(
                                     UiStyle.DUAL_PANE -> listOf(Color(0xFF8FBCFF), Color(0xFF2F6BDB))
                                     UiStyle.CYAN_PRO -> listOf(Color(0xFF38E1FF), Color(0xFF0FB5D8))
                                     UiStyle.PURPLE_DARK -> listOf(Color(0xFFD8CCFF), Color(0xFFB79CFF))
+                                    UiStyle.MARIN -> listOf(Color(0xFFFF8FB6), Color(0xFFE91E7A))
                                     UiStyle.MAIN -> listOf(VxColor.PrimaryGlow, VxColor.Primary)
                                 }
                             )
@@ -631,13 +649,26 @@ private fun VxFloatingBottomBar(
                     horizontalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(horizontal = VxSpace.sm)
                 ) {
-                    Icon(
+                    if (style == UiStyle.MARIN) {
+                        MarinFace(
+                            res = when {
+                                !selected -> MarinFaces.sleepy
+                                index == 0 -> MarinFaces.happy
+                                index == 1 -> MarinFaces.love
+                                index == 2 -> MarinFaces.wink
+                                else -> MarinFaces.excited
+                            },
+                            size = if (selected) 34.dp else 30.dp,
+                            grayscale = !selected
+                        )
+                    } else Icon(
                         imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
                         contentDescription = item.label,
                         tint = if (selected) (when (style) {
                             UiStyle.DUAL_PANE -> Color.White
                             UiStyle.CYAN_PRO -> Color(0xFF032630)
                             UiStyle.PURPLE_DARK -> Color(0xFF2B1B4D)
+                            UiStyle.MARIN -> Color.White
                             UiStyle.MAIN -> Color.White
                         }) else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
@@ -651,7 +682,8 @@ private fun VxFloatingBottomBar(
                                 UiStyle.DUAL_PANE -> Color.White
                             UiStyle.CYAN_PRO -> Color(0xFF032630)
                                 UiStyle.PURPLE_DARK -> Color(0xFF2B1B4D)
-                                UiStyle.MAIN -> Color.White
+                                UiStyle.MARIN -> Color.White
+                            UiStyle.MAIN -> Color.White
                             },
                             maxLines = 1
                         )

@@ -92,7 +92,7 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
     }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snack) },
+        snackbarHost = { SnackbarHost(snack, Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 12.dp)) },
         topBar = {
             TopAppBar(
                 title = {
@@ -130,7 +130,7 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
                 )
             }
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(nodes, key = { it.path }) { n ->
+                items(nodes, key = { it.path }, contentType = { "row" }) { n ->
                     val sel = n.path in selected
                     ListItem(
                         modifier = Modifier.combinedClickable(

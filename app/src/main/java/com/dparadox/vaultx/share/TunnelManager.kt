@@ -1,6 +1,7 @@
 package com.dparadox.vaultx.share
 
 import android.content.Context
+import com.dparadox.vaultx.security.SecretRedactor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,7 @@ class TunnelManager(private val ctx: Context) {
                     val p = pb.start()
                     procs[id] = p
                     p.inputStream.bufferedReader().forEachLine { line ->
-                        if (line.contains(" ERR ") || line.contains("error", ignoreCase = true)) lastError = line.takeLast(160)
+                        if (line.contains(" ERR ") || line.contains("error", ignoreCase = true)) lastError = SecretRedactor.redact(line).takeLast(160)
                         when {
                             line.contains("Registered tunnel connection") -> {
                                 backoff = 3_000L

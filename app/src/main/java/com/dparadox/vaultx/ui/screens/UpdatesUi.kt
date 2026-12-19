@@ -1,5 +1,7 @@
 package com.dparadox.vaultx.ui.screens
 
+import com.dparadox.vaultx.ui.components.VxSwitch
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -45,7 +47,7 @@ internal fun ColumnScope.UpdatesControls(sl: ServiceLocator) {
     Text("Installed version: $current", style = MaterialTheme.typography.titleSmall)
     Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Check for updates automatically", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Switch(auto, { scope.launch { sl.settings.setUpdateAuto(it) } })
+        VxSwitch(auto, { scope.launch { sl.settings.setUpdateAuto(it) } })
     }
     Button(
         {

@@ -2,6 +2,8 @@
 
 package com.dparadox.vaultx.ui.screens
 
+import com.dparadox.vaultx.ui.components.VxSwitch
+
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
@@ -152,7 +154,7 @@ fun CloudMediaScreen(nav: NavController) {
                                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline
                             )
                         }
-                        Switch(backupOn, { on -> scope.launch { sl.settings.setBackupEnabled(on); BackupScheduler.apply(ctx, sl.settings) } })
+                        VxSwitch(backupOn, { on -> scope.launch { sl.settings.setBackupEnabled(on); BackupScheduler.apply(ctx, sl.settings) } })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton({ upload(true) }, Modifier.weight(1f), enabled = picked.isNotEmpty() && chats.isNotEmpty() && !working) { Text("Upload now") }
@@ -176,7 +178,7 @@ fun CloudMediaScreen(nav: NavController) {
             } else {
                 Text("Upload to", Modifier.padding(16.dp, 12.dp, 16.dp, 4.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outline)
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(targets, key = { it.chatId }) { t ->
+                    items(targets, key = { it.chatId }, contentType = { "row" }) { t ->
                         FilterChip(t.chatId in chats, { chats = if (t.chatId in chats) chats - t.chatId else chats + t.chatId }, label = { Text(t.title, maxLines = 1) })
                     }
                 }
@@ -198,7 +200,7 @@ fun CloudMediaScreen(nav: NavController) {
                 folders == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 shown.isEmpty() -> Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) { Text("No media folders found") }
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(shown, key = { it.path }) { f ->
+                    items(shown, key = { it.path }, contentType = { "row" }) { f ->
                         val auto = isAuto(f.path)
                         ListItem(
                             modifier = Modifier.clickable { picked = if (f.path in picked) picked - f.path else picked + f.path },

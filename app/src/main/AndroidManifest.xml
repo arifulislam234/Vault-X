@@ -264,6 +264,105 @@
             </intent-filter>
         </activity>
 
+        
+        <!-- VaultX Installer (powered by Shizuku): appears in the "Open with" chooser
+             for .apk / .apks / .apkm / .xapk files opened from other apps. -->
+        <activity
+            android:name=".ui.InstallerActivity"
+            android:exported="true"
+            android:label="VaultX Installer"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|uiMode|keyboard|navigation"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter android:label="VaultX Installer">
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.INSTALL_PACKAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/vnd.android.package-archive" />
+            </intent-filter>
+            <!-- APKs labelled with generic archive/binary types (some file managers
+                 send these instead of package-archive). -->
+            <intent-filter android:label="VaultX Installer">
+                <action android:name="android.intent.action.VIEW" />
+                <action android:name="android.intent.action.INSTALL_PACKAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-apk" />
+            </intent-filter>
+            <!-- Split bundles and APKs mislabelled with any type: match by extension.
+                 pathPattern is a simple glob that does not backtrack over dots, so
+                 filenames with several dots (Claude_1.261217.19_merged.apk) need a
+                 pattern for each dot count, or the chooser never lists us. -->
+            <intent-filter android:label="VaultX Installer">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" android:host="*" android:mimeType="*/*" />
+                <data android:scheme="file" android:host="*" android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.apk" />
+                <data android:pathPattern=".*\\..*\\.apk" />
+                <data android:pathPattern=".*\\..*\\..*\\.apk" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.apk" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.apk" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.apk" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.apk" />
+                <data android:pathPattern=".*\\.APK" />
+                <data android:pathPattern=".*\\..*\\.APK" />
+                <data android:pathPattern=".*\\..*\\..*\\.APK" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.APK" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.APK" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.APK" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.APK" />
+                <data android:pathPattern=".*\\.apks" />
+                <data android:pathPattern=".*\\..*\\.apks" />
+                <data android:pathPattern=".*\\..*\\..*\\.apks" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.apks" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.apks" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.apks" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.apks" />
+                <data android:pathPattern=".*\\.APKS" />
+                <data android:pathPattern=".*\\..*\\.APKS" />
+                <data android:pathPattern=".*\\..*\\..*\\.APKS" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.APKS" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.APKS" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.APKS" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.APKS" />
+                <data android:pathPattern=".*\\.apkm" />
+                <data android:pathPattern=".*\\..*\\.apkm" />
+                <data android:pathPattern=".*\\..*\\..*\\.apkm" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.apkm" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.apkm" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.apkm" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.apkm" />
+                <data android:pathPattern=".*\\.APKM" />
+                <data android:pathPattern=".*\\..*\\.APKM" />
+                <data android:pathPattern=".*\\..*\\..*\\.APKM" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.APKM" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.APKM" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.APKM" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.APKM" />
+                <data android:pathPattern=".*\\.xapk" />
+                <data android:pathPattern=".*\\..*\\.xapk" />
+                <data android:pathPattern=".*\\..*\\..*\\.xapk" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.xapk" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.xapk" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.xapk" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.xapk" />
+                <data android:pathPattern=".*\\.XAPK" />
+                <data android:pathPattern=".*\\..*\\.XAPK" />
+                <data android:pathPattern=".*\\..*\\..*\\.XAPK" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\.XAPK" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\.XAPK" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\.XAPK" />
+                <data android:pathPattern=".*\\..*\\..*\\..*\\..*\\..*\\..*\\.XAPK" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".share.ShareService"
             android:exported="false"

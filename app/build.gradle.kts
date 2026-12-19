@@ -13,8 +13,8 @@ android {
         applicationId = "com.dparadox.vaultx"
         minSdk = 26
         targetSdk = 34
-        versionCode = 25
-        versionName = "0.2.0"
+        versionCode = 37
+        versionName = "0.4.3"
         // TDLib ships ~20 MB of native code per CPU type; keep only what phones need.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }

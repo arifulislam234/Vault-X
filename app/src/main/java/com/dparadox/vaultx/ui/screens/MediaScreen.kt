@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.dparadox.vaultx.ui.MainViewModel
 import com.dparadox.vaultx.ui.openFile
 import kotlinx.coroutines.Dispatchers
@@ -60,7 +61,7 @@ fun MediaScreen(nav: NavController, main: MainViewModel) {
         TabRow(tab) { listOf("Videos", "Audio", "Images").forEachIndexed { i, t -> Tab(tab == i, { main.mediaTab = i }, text = { Text(t) }) } }
         if (tab == 1) {
             LazyColumn {
-                items(files, key = { it.path }) { f ->
+                items(files, key = { it.path }, contentType = { "audio" }) { f ->
                     ListItem(modifier = Modifier.clickable { openFile(ctx, nav, f) },
                         headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(f.parent.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -69,8 +70,13 @@ fun MediaScreen(nav: NavController, main: MainViewModel) {
             }
         } else {
             LazyVerticalGrid(GridCells.Adaptive(110.dp), contentPadding = PaddingValues(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(files, key = { it.path }) { f ->
-                    AsyncImage(f, null, Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).clickable { openFile(ctx, nav, f) }, contentScale = ContentScale.Crop)
+                items(files, key = { it.path }, contentType = { "media" }) { f ->
+                    AsyncImage(
+                        model = ImageRequest.Builder(ctx).data(f).size(360).crossfade(false).build(),
+                        contentDescription = null,
+                        modifier = Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).clickable { openFile(ctx, nav, f) },
+                        contentScale = ContentScale.Crop
+                    )
                 }
             }
         }

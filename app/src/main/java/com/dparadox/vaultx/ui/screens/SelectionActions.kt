@@ -46,7 +46,10 @@ internal class SelectionCallbacks(
     /** Only set while the clipboard holds items and every selected entry is a folder: pastes into all of them. */
     val onPaste: (() -> Unit)? = null,
     val onCloneApk: ((File) -> Unit)? = null,
-    val onSignApk: ((File) -> Unit)? = null
+    val onSignApk: ((File) -> Unit)? = null,
+    val onDowngradeApk: ((File) -> Unit)? = null,
+    val onMergeApk: ((File) -> Unit)? = null,
+    val onViewApkContents: ((File) -> Unit)? = null
 )
 
 /**
@@ -80,6 +83,11 @@ internal fun SelectionActionBar(sel: List<File>, cb: SelectionCallbacks, modifie
                         if (single.isFile && single.extension.equals("apk", true)) {
                             cb.onCloneApk?.let { clone -> DropdownMenuItem(text = { Text("Clone app") }, onClick = { more = false; clone(single) }) }
                             cb.onSignApk?.let { sign -> DropdownMenuItem(text = { Text("Sign APK") }, onClick = { more = false; sign(single) }) }
+                            cb.onDowngradeApk?.let { down -> DropdownMenuItem(text = { Text("Downgrade installed app") }, onClick = { more = false; down(single) }) }
+                            cb.onViewApkContents?.let { view -> DropdownMenuItem(text = { Text("View APK contents") }, onClick = { more = false; view(single) }) }
+                        }
+                        if (single.isFile && single.extension.lowercase() in com.dparadox.vaultx.data.files.ApkSplitMerge.BUNDLE_EXTENSIONS) {
+                            cb.onMergeApk?.let { merge -> DropdownMenuItem(text = { Text("Merge to APK") }, onClick = { more = false; merge(single) }) }
                         }
                     }
                 }

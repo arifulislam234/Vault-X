@@ -71,7 +71,7 @@ fun InAppFilePicker(
                 LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val quick = listOf("Internal storage" to root) + listOf("Download", "DCIM", "Documents", "Pictures", "Movies", "Music")
                         .map { it to File(root, it) }.filter { it.second.isDirectory }
-                    items(quick, key = { it.first }) { (label, dir) ->
+                    items(quick, key = { it.first }, contentType = { "row" }) { (label, dir) ->
                         AssistChip(onClick = { cur = dir }, label = { Text(label) })
                     }
                 }
@@ -79,8 +79,8 @@ fun InAppFilePicker(
                 if (items.isEmpty()) {
                     Box(Modifier.fillMaxSize(), Alignment.Center) { Text("Nothing here", style = MaterialTheme.typography.bodyMedium) }
                 } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(items, key = { it.path }) { f ->
-                        val date = dateFmt.format(Date(f.lastModified()))
+                    items(items, key = { it.path }, contentType = { if (it.isDirectory) "dir" else "file" }) { f ->
+                        val date = remember(f.path) { dateFmt.format(Date(f.lastModified())) }
                         ListItem(
                             modifier = Modifier.clickable {
                                 when {
@@ -91,7 +91,7 @@ fun InAppFilePicker(
                             },
                             leadingContent = { Icon(if (f.isDirectory) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, null) },
                             headlineContent = { Text(f.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text(if (f.isDirectory) date else "$date • ${FileOps.formatSize(f.length())}") },
+                            supportingContent = { Text(remember(f.path) { if (f.isDirectory) date else "$date • ${FileOps.formatSize(f.length())}" }) },
                             trailingContent = if (multi && f.isFile) ({ Checkbox(f.path in selected, null) }) else null
                         )
                     }

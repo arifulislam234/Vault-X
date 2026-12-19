@@ -17,13 +17,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.coroutines.coroutineContext
 
 /** An app that is installed on this phone. [apkPaths] holds base.apk first, then the split APKs (if any). */
 data class InstalledApp(
     val pkg: String, val label: String, val versionName: String, val versionCode: Long,
-    val size: Long, val installTime: Long, val updateTime: Long, val system: Boolean, val apkPaths: List<String>
+    val size: Long, val installTime: Long, val updateTime: Long, val system: Boolean, val apkPaths: List<String>,
+    val enabled: Boolean = true
 ) {
     val split: Boolean get() = apkPaths.size > 1
 }
@@ -32,7 +34,10 @@ data class InstalledApp(
 data class ApkFile(
     val file: File, val pkg: String?, val label: String, val versionName: String, val versionCode: Long,
     val size: Long, val modified: Long, val installedVersion: String?
-)
+) {
+    /** True for split-APK bundles (.apks/.apkm/.xapk) that can be merged into one APK. */
+    val bundle: Boolean get() = file.extension.lowercase() in ApkSplitMerge.BUNDLE_EXTENSIONS
+}
 
 /**
  * Installed apps and APK files. Everything here only READS the originals: an extracted / backed up APK is always
@@ -65,7 +70,8 @@ object ApkManager {
                 size = paths.sumOf { File(it).length() },
                 installTime = p.firstInstallTime, updateTime = p.lastUpdateTime,
                 system = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 && (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0,
-                apkPaths = paths
+                apkPaths = paths,
+                enabled = ai.enabled
             )
         }
     }
@@ -79,11 +85,15 @@ object ApkManager {
         val found = ArrayList<File>()
         root.walkTopDown().onEnter { d -> !d.name.startsWith(".") && d.path !in skip }.forEach { f ->
             coroutineContext.ensureActive()
-            if (found.size < limit && f.isFile && f.extension.equals("apk", true)) found += f
+            if (found.size < limit && f.isFile &&
+                (f.extension.equals("apk", true) || f.extension.lowercase() in ApkSplitMerge.BUNDLE_EXTENSIONS)) found += f
         }
         val pm = ctx.packageManager
         found.map { f ->
-            val info = readArchive(pm, f)
+            val info = if (f.extension.lowercase() in ApkSplitMerge.BUNDLE_EXTENSIONS) {
+                val base = extractBaseApk(ctx, f)
+                try { base?.let { readArchive(pm, it) } } finally { base?.delete() }
+            } else readArchive(pm, f)
             val installed = info?.packageName?.let { runCatching { pm.getPackageInfo(it, 0).versionName }.getOrNull() }
             ApkFile(
                 f, info?.packageName,
@@ -102,7 +112,25 @@ object ApkManager {
     }.getOrNull()
 
     fun iconOfFile(ctx: Context, f: File): Drawable? = runCatching {
-        readArchive(ctx.packageManager, f)?.applicationInfo?.loadIcon(ctx.packageManager)
+        if (f.extension.lowercase() in ApkSplitMerge.BUNDLE_EXTENSIONS) {
+            val base = extractBaseApk(ctx, f)
+            try { base?.let { readArchive(ctx.packageManager, it)?.applicationInfo?.loadIcon(ctx.packageManager) } }
+            finally { base?.delete() }
+        } else readArchive(ctx.packageManager, f)?.applicationInfo?.loadIcon(ctx.packageManager)
+    }.getOrNull()
+
+    /** Extracts base.apk (or the first non-split APK) from a bundle to a temp file so its label/icon can be read. */
+    internal fun extractBaseApk(ctx: Context, bundle: File): File? = runCatching {
+        ZipFile(bundle).use { zip ->
+            val apks = zip.entries().toList().filter { !it.isDirectory && it.name.lowercase().endsWith(".apk") }
+            val entry = apks.firstOrNull { File(it.name).name.lowercase() in setOf("base.apk", "master.apk") }
+                ?: apks.firstOrNull { !File(it.name).name.lowercase().startsWith("split") }
+                ?: apks.firstOrNull() ?: return null
+            val dir = File(ctx.cacheDir, "bundle_peek").apply { mkdirs() }
+            val out = File.createTempFile("base", ".apk", dir)
+            zip.getInputStream(entry).use { i -> out.outputStream().use { o -> i.copyTo(o) } }
+            out
+        }
     }.getOrNull()
 
     private fun safeName(s: String) = s.replace(Regex("[^A-Za-z0-9._ -]"), "_").trim().ifBlank { "app" }

@@ -42,7 +42,7 @@ object PrivilegedAccess {
 
     // ---------------- process plumbing ----------------
 
-    private fun startProcess(cmd: String): Process = when (mode) {
+    private fun startProcess(cmd: String, runMode: String = mode): Process = when (runMode) {
         ROOT -> ProcessBuilder("su", "-c", cmd).redirectErrorStream(false).start()
         SHIZUKU -> shizukuProcess(cmd)
         else -> error("System file access is off")
@@ -61,16 +61,39 @@ object PrivilegedAccess {
      * Runs [cmd] and returns what it printed. Error output is merged into the output and the exit code is read from a
      * marker line, so a chatty command can never block on a full error pipe.
      */
-    fun exec(cmd: String): String {
-        val p = startProcess("( $cmd ) 2>&1; echo \"__RC=\$?\"")
-        val raw = p.inputStream.bufferedReader().readText()
-        p.waitFor()
+    fun exec(cmd: String): String = execAs(mode, cmd)
+
+    /**
+     * Like [exec] but with an explicit backend (APK downgrade may use Shizuku/Root even when the
+     * file-access mode is off) and an optional hard timeout so a stuck `pm install` cannot hang forever.
+     */
+    fun execAs(runMode: String, cmd: String, timeoutMs: Long = 0L): String {
+        val p = startProcess("( $cmd ) 2>&1; echo \"__RC=\$?\"", runMode)
+        var raw = ""
+        if (timeoutMs > 0L) {
+            val reader = Thread { raw = runCatching { p.inputStream.bufferedReader().readText() }.getOrDefault("") }
+            reader.isDaemon = true
+            reader.start()
+            reader.join(timeoutMs)
+            if (reader.isAlive) {
+                runCatching { p.destroy() }
+                reader.join(2_000L)
+                error("Command timed out after ${timeoutMs / 1000}s. ${raw.trim()}".trim())
+            }
+            p.waitFor()
+        } else {
+            raw = p.inputStream.bufferedReader().readText()
+            p.waitFor()
+        }
         val i = raw.lastIndexOf("__RC=")
         val out = if (i >= 0) raw.substring(0, i) else raw
         val code = if (i >= 0) raw.substring(i + 5).trim().toIntOrNull() ?: 1 else 1
         if (code != 0) error(out.trim().ifBlank { "Command failed ($code)" })
         return out
     }
+
+    /** Shell-quotes one argument for a command built by a caller (e.g. an APK path with spaces). */
+    fun quote(s: String): String = q(s)
 
     fun stream(cmd: String): Pair<Process, InputStream> {
         val p = startProcess("( $cmd ) 2>/dev/null")

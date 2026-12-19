@@ -1,5 +1,7 @@
 package com.dparadox.vaultx.ui.screens
 
+import com.dparadox.vaultx.ui.components.VxSwitch
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -95,7 +97,7 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
                     supporting = if (lock) "On · biometric or device PIN" else "Off",
                     tint = VxColor.CatImages.second,
                     onClick = { scope.launch { s.setAppLock(!lock) } },
-                    trailing = { Switch(lock, { v -> scope.launch { s.setAppLock(v) } }) }
+                    trailing = { VxSwitch(lock, { v -> scope.launch { s.setAppLock(v) } }) }
                 )
             }
 

@@ -20,7 +20,8 @@ enum class UiStyle(val key: String, val label: String, val description: String) 
     MAIN("main", "VaultX Main", "The original VaultX look"),
     PURPLE_DARK("purple_dark", "Modern Purple Dark", "Deep purple-black cards with lavender accents"),
     CYAN_PRO("cyan_pro", "Root Files / Cyan Pro", "Dark navy pro file list with cyan accents"),
-    DUAL_PANE("dual_pane", "Dual-Pane", "Two folders side by side, copy or move between panes");
+    DUAL_PANE("dual_pane", "Dual-Pane", "Two folders side by side, copy or move between panes"),
+    MARIN("marin", "Marin", "Soft pink anime style with Marin faces on cards and toggles");
 
     companion object {
         fun fromKey(key: String?): UiStyle = values().firstOrNull { it.key == key } ?: MAIN
@@ -48,6 +49,7 @@ fun heroForeground(): Color {
         style == UiStyle.MAIN || dark -> Color.White
         style == UiStyle.PURPLE_DARK -> Color(0xFF2B1B4D)
         style == UiStyle.CYAN_PRO -> Color(0xFF06303E)
+        style == UiStyle.MARIN -> Color(0xFF5C1030)
         else -> Color(0xFF1D2026)
     }
 }
@@ -260,6 +262,33 @@ val GlassDualAmoled = VxGlass(
     border = Color(0xFF6EA8FF).copy(alpha = 0.18f),
     highlight = Color.White.copy(alpha = 0.09f),
     blobAlpha = 0.12f
+)
+
+val GlassMarinLight = VxGlass(
+    blur = 22.dp,
+    bg = Color.White.copy(alpha = 0.62f),
+    bgStrong = Color(0xFFFFF0F5).copy(alpha = 0.88f),
+    border = Color(0xFFFF6FA5).copy(alpha = 0.18f),
+    highlight = Color.White.copy(alpha = 0.92f),
+    blobAlpha = 0.32f
+)
+
+val GlassMarinDark = VxGlass(
+    blur = 22.dp,
+    bg = Color(0xFFFF8FB6).copy(alpha = 0.10f),
+    bgStrong = Color(0xFF2A1420).copy(alpha = 0.86f),
+    border = Color(0xFFFFB3CC).copy(alpha = 0.20f),
+    highlight = Color.White.copy(alpha = 0.14f),
+    blobAlpha = 0.26f
+)
+
+val GlassMarinAmoled = VxGlass(
+    blur = 22.dp,
+    bg = Color(0xFFFF8FB6).copy(alpha = 0.06f),
+    bgStrong = Color.Black.copy(alpha = 0.88f),
+    border = Color(0xFFFFB3CC).copy(alpha = 0.22f),
+    highlight = Color.White.copy(alpha = 0.10f),
+    blobAlpha = 0.16f
 )
 
 val LocalVxGlass = staticCompositionLocalOf { GlassLight }
@@ -593,6 +622,88 @@ private val DualAmoledScheme = DualPaneScheme.copy(
     outlineVariant = Color.White.copy(alpha = 0.13f),
 )
 
+private val MarinLightScheme = lightColorScheme(
+    primary = Color(0xFFE91E7A),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFD9E8),
+    onPrimaryContainer = Color(0xFF5C1030),
+    secondary = Color(0xFFB83A7D),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF9E3F0),
+    onSecondaryContainer = Color(0xFF4A1030),
+    tertiary = Color(0xFFFF8A3D),
+    onTertiary = Color.White,
+    tertiaryContainer = Color(0xFFFFE7D6),
+    onTertiaryContainer = Color(0xFF5C2E00),
+    background = Color(0xFFFFF5F8),
+    onBackground = Color(0xFF3D1224),
+    surface = Color(0xFFFFFBFC),
+    onSurface = Color(0xFF3D1224),
+    surfaceVariant = Color(0xFFFBE3EE),
+    onSurfaceVariant = Color(0xFF7A4A5E),
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFFFF8FA),
+    surfaceContainer = Color(0xFFFFF0F5),
+    surfaceContainerHigh = Color(0xFFFBE3EE),
+    surfaceContainerHighest = Color(0xFFF7CFE0),
+    outline = Color(0xFFC98AA3),
+    outlineVariant = Color(0xFFFF6FA5).copy(alpha = 0.16f),
+    error = Color(0xFFBA1A1A),
+    onError = Color.White,
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+    inverseSurface = Color(0xFF4A1E33),
+    inverseOnSurface = Color(0xFFFFF0F5),
+    inversePrimary = Color(0xFFFFB3CC),
+)
+
+private val MarinDarkScheme = darkColorScheme(
+    primary = Color(0xFFFF8FB6),
+    onPrimary = Color(0xFF5C1030),
+    primaryContainer = Color(0xFF6E2447),
+    onPrimaryContainer = Color(0xFFFFD9E8),
+    secondary = Color(0xFFF2B8D8),
+    onSecondary = Color(0xFF4A1030),
+    secondaryContainer = Color(0xFF4A2B3D),
+    onSecondaryContainer = Color(0xFFF7DCEC),
+    tertiary = Color(0xFFFFB27A),
+    onTertiary = Color(0xFF4A2400),
+    tertiaryContainer = Color(0xFF5C3A1E),
+    onTertiaryContainer = Color(0xFFFFE7D6),
+    background = Color(0xFF1D0F16),
+    onBackground = Color(0xFFFBE9F1),
+    surface = Color(0xFF22121B),
+    onSurface = Color(0xFFFBE9F1),
+    surfaceVariant = Color(0xFF38202E),
+    onSurfaceVariant = Color(0xFFD8AFC2),
+    surfaceContainerLowest = Color(0xFF160A10),
+    surfaceContainerLow = Color(0xFF261622),
+    surfaceContainer = Color(0xFF2E1B29),
+    surfaceContainerHigh = Color(0xFF38202E),
+    surfaceContainerHighest = Color(0xFF472A3C),
+    outline = Color(0xFFA87A90),
+    outlineVariant = Color(0xFFFFB3CC).copy(alpha = 0.14f),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF5F1410),
+    errorContainer = Color(0xFF5C1D24),
+    onErrorContainer = Color(0xFFFFDADA),
+    inverseSurface = Color(0xFFFFD9E8),
+    inverseOnSurface = Color(0xFF3D1224),
+    inversePrimary = Color(0xFFE91E7A),
+)
+
+private val MarinAmoledScheme = MarinDarkScheme.copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color.Black,
+    surfaceContainer = Color(0xFF12060C),
+    surfaceContainerHigh = Color(0xFF1E0F18),
+    surfaceContainerHighest = Color(0xFF2C1826),
+    surfaceVariant = Color(0xFF1E0F18),
+    outlineVariant = Color(0xFFFFB3CC).copy(alpha = 0.18f),
+)
+
 private val VxType = Typography(
     displaySmall = TextStyle(fontSize = 44.sp, lineHeight = 48.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1.3).sp),
     headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 38.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.7).sp),
@@ -635,6 +746,14 @@ val DualShapes = Shapes(
     extraLarge = RoundedCornerShape(18.dp)
 )
 
+val MarinShapes = Shapes(
+    extraSmall = RoundedCornerShape(14.dp),
+    small = RoundedCornerShape(18.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(30.dp),
+    extraLarge = RoundedCornerShape(36.dp)
+)
+
 val VxShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
     small = RoundedCornerShape(12.dp),
@@ -669,6 +788,11 @@ fun VaultXTheme(mode: String, liquidGlass: Boolean = false, style: UiStyle = UiS
             dark -> DualPaneScheme
             else -> DualLightScheme
         }
+        UiStyle.MARIN -> when {
+            amoled -> MarinAmoledScheme
+            dark -> MarinDarkScheme
+            else -> MarinLightScheme
+        }
         UiStyle.MAIN -> when {
             amoled -> AmoledScheme
             dark -> DarkScheme
@@ -697,6 +821,11 @@ fun VaultXTheme(mode: String, liquidGlass: Boolean = false, style: UiStyle = UiS
             dark -> GlassDualDark
             else -> GlassDualLight
         }
+        UiStyle.MARIN -> when {
+            amoled -> GlassMarinAmoled
+            dark -> GlassMarinDark
+            else -> GlassMarinLight
+        }
         UiStyle.MAIN -> when {
             amoled -> GlassAmoled
             dark -> GlassDark
@@ -720,6 +849,11 @@ fun VaultXTheme(mode: String, liquidGlass: Boolean = false, style: UiStyle = UiS
             if (dark) Color(0xFFFF8A8A) else Color(0xFFBA1A1A),
             if (dark) Color(0xFFCDBDFF) else Color(0xFF6B4FD8), divider
         )
+        UiStyle.MARIN -> VxStatus(
+            VxColor.Success, VxColor.Warning,
+            if (dark) Color(0xFFFF8A8A) else Color(0xFFBA1A1A),
+            if (dark) Color(0xFFFF8FB6) else Color(0xFFE91E7A), divider
+        )
         UiStyle.MAIN -> VxStatus(
             VxColor.Success, VxColor.Warning, VxColor.Danger,
             if (dark) VxColor.PrimaryDark else VxColor.Primary, divider
@@ -741,6 +875,7 @@ fun VaultXTheme(mode: String, liquidGlass: Boolean = false, style: UiStyle = UiS
                 UiStyle.DUAL_PANE -> DualShapes
                 UiStyle.CYAN_PRO -> CyanShapes
                 UiStyle.PURPLE_DARK -> PurpleShapes
+                UiStyle.MARIN -> MarinShapes
                 UiStyle.MAIN -> VxShapes
             },
             content = content

@@ -1,99 +1,140 @@
 # Vault X
 
+**Same app but multiple identity.**
 **Your Files. Your Cloud. Your Control.**
-Android file manager + Telegram cloud drive (Bot API **or TDLib**) + self-hosted sharing with Cloudflare tunnel (Kotlin, Jetpack Compose, Material 3).
-Package `com.dparadox.vaultx` · minSdk 26 · compile/targetSdk 34
 
-## Screenshots
+Vault X is an all-in-one Android file manager: five complete UI identities, a full APK manager (clone, sign, downgrade, merge, split install), Telegram cloud backup, self-hosted share links, media tools and viewers — in one app. Kotlin, Jetpack Compose, Material 3.
 
-<table>
-  <tr>
-    <td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="200" alt="Files home"><br>Files home</td>
-    <td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="200" alt="Telegram cloud"><br>Telegram cloud</td>
-    <td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width="200" alt="Share links"><br>Share links</td>
-  </tr>
-  <tr>
-    <td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width="200" alt="Tools"><br>Tools</td>
-    <td align="center"><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5.png" width="200" alt="Tools and settings"><br>Tools and settings</td>
-  </tr>
-</table>
+Package `com.dparadox.vaultx` · minSdk 26 (Android 8.0) · compile/targetSdk 34 · current source version **0.4.3 (versionCode 37)**
 
-## Core features
+Vault X is fully open source and fully free forever. No premium tier, no ads, no account needed — everything it can do, it does for everyone.
 
-| Area | What it does |
+> **Release status:** the Marin UI and the features added after v0.2.0 (APK Downgrade, Split Merge, VaultX Installer and more) are in this source tree but have not been published as a public release yet. They are in development / personal use until the author publishes them. The latest public release is v0.2.0.
+
+Version history lives in [CHANGELOG.md](CHANGELOG.md).
+
+## Five UI styles, one app
+
+Most file managers give you dark mode and light mode. Vault X gives you five complete identities — switch in Settings (the app restarts into the new style):
+
+1. **Main** — the original clean Vault X look
+2. **Purple Dark** — deep purple-black, bubbly cards, lavender accents
+3. **Cyan Pro / Root Files** — dark navy pro-tool feel with cyan accents
+4. **Dual-Pane** — two independent file panes side by side, built for copying between folders
+5. **Marin** — soft pink anime theme; Marin faces on buttons, cards and toggles (toggle OFF = upset face, ON = happy face)
+
+Every style covers every screen — dashboard, files, dual-pane, library, APK manager, settings, editor, viewers, dialogs and menus — and every style works with **Light / Dark / AMOLED** modes plus optional **Liquid Glass**. The hero cards are designed differently per style, not just recoloured, and the in-app logo follows the theme.
+
+## Files
+
+- Browse internal storage, SD card and USB; list/grid, sort, hidden files, search, multi-select
+- Copy / cut / paste (also into several folders at once), rename (only the base name is selected, the extension is kept and still editable), new file/folder, properties
+- Favorites, recents, storage rings, quick access, categories, custom shortcuts
+- **Dual-Pane**: two independent panes (default internal storage + Download), path headers, counts, active-pane highlight, independent scrolling, `..` parent row, long-press selection with Copy/Move to the other pane; back goes up a pane before it ever exits
+- **System file access** (optional Root or Shizuku, Settings): list, open, copy, rename and delete inside `Android/data` and `Android/obb`; root `/` and `/system` browsing in Dual-Pane
+- **Recycle bin**: delete → bin, restore, delete forever, auto-clean after 7/15/30 days
+- **Storage analyzer**: largest files and folders, big files, duplicates, junk and empty folders
+- **File picker for other apps**: other apps' "choose a file" can open Vault X's own screens (multi-select, file-type filtering), and Vault X can appear as a read-only provider in the system picker
+
+## APK Manager
+
+Installed apps and APK files on storage, with icons, versions and sizes. Everything below is built in:
+
+- **Install / uninstall / extract** — install APKs, uninstall apps, extract / back up an installed app's APK to `Download/VaultX_APKs` (split apps are backed up as one `.apks` bundle; originals and earlier backups are never overwritten)
+- **Clone** — clone an APK with a new package name (default `old.clone1`, then `.clone2`) and app name; rewrites the manifest, provider authorities, custom permissions and process names, strips the old signature and re-signs. Split APKs show a clear unsupported error
+- **Sign** — sign any APK with **V1, V2, V3 in any combination** using a persistent Vault X keystore kept in app-private storage
+- **Downgrade** — force-downgrade an installed app to an older APK while keeping its data, through **Shizuku** (or Root) with `pm install -d -r`. Shows installed vs APK version and warns first: the signature must match, data written by the newer version can crash the older one, system apps may refuse, split apps are not supported
+- **Split-APK Merge** — merge a split bundle (`.apks` / `.apkm` / `.xapk`) into one standalone APK, signed V1+V2+V3 with the VaultX key; other-CPU splits are skipped. A merged APK cannot update the original install, and signature / Play Integrity checks may fail
+- **Split Install** — install a split bundle directly through Shizuku (or Root) using an install session (`pm install-create` / `install-write` / `install-commit`, so it also works on ROMs without `pm install-multiple`); the original signature is kept, other-CPU splits are skipped, and Merge is offered as a fallback
+- **App details** — permissions (granted/denied), activities / services / receivers / providers, signature SHA-256, install/update dates, min/target SDK, frozen/system/split badges
+- **Batch uninstall** — select several apps and uninstall them in one go through Shizuku (or Root), with a confirmation list
+- **Freeze / unfreeze** — disable an app without uninstalling it (`pm disable-user` / `pm enable`)
+- **Clear data / clear cache** — for other apps, through Shizuku (or Root), with confirmation
+- **APK compare** — compare two APK files: version, size, package, SDK, whether the signatures match, and the permissions difference
+- **View APK contents** — browse inside an APK like MT Manager: folder tree, file search, sizes, text and image preview, extract files, and `AndroidManifest.xml` decoded into readable XML. Read-only, no extra library.
+
+### VaultX Installer — powered by Shizuku
+
+Vault X registers itself as an installer for `.apk` / `.apks` / `.apkm` / `.xapk` files opened from other apps. Tap an APK in any file manager and **VaultX Installer** appears in the chooser, showing the app icon, name, version (vs the installed one) and size, with Install (Shizuku), system installer, Downgrade (when the APK is older), Merge (for bundles), Clone and View contents.
+
+## Cloud & sharing
+
+- **Telegram cloud** — Bot API **or TDLib** (your own account). Upload + Restore, upload queue with pause/resume/retry, folder structure kept, several channels at once, big files uploaded in parts, scheduled auto-backup with de-dup (optionally only while charging), upload history, optional AES-256-GCM encrypted upload (`.vxenc`)
+- **Cloud Media** — every folder with photos, videos or audio; tick whole folders and channels (or Saved Messages), upload once or auto-upload new files
+- **Cloud Stream** — videos in your channels (or a pasted t.me link) play in the browser straight from Telegram, no download; share the stream link with other devices on the same Wi-Fi
+- **Share links** — per-link server: password or username + password, expiry, folder browser with search, range downloads, wrong-password kill, access logs, pause/resume; LAN URL plus a public tunnel (your own Cloudflare domain, Cloudflare quick tunnel, SSH fallback)
+- **Google Drive** — Drive browser with your own OAuth client, no Google Play services needed; multiple accounts, upload/download, trash
+- **FTP server** — browse and transfer files from a computer on the same network
+
+Files uploaded in one Telegram mode can only be downloaded in the same mode (file IDs differ). Vault X intentionally has upload + Restore only — there is no dedicated Telegram download feature.
+
+## Tools & viewers
+
+- **PDF tools** — images to one PDF, merge PDFs in your chosen order, split a PDF by page range; progress and Cancel, results are new files
+- **Media compressor** — photos (quality, longest side, JPEG/WebP) and videos (resolution, bit rate, MP4/H.264); background run with notification and Cancel, before/after sizes, never overwrites the original
+- **Archives** — create ZIP / 7Z / TAR.GZ; extract ZIP / 7Z / TAR / TAR.GZ / TGZ / GZ (zip-slip safe); browse and edit inside a zip without extracting. No RAR
+- **Cache cleaner** — clear other apps' cache with Root / Shizuku (no accessibility-permission tricks)
+- **Encrypted vault** — AES-256-GCM secret vault: import files in, export them back out, portable `.vxenc` encrypted files
+- **Viewers** — image (swipe, pinch zoom, rotate), video (Media3: playlist, speed, subtitles, resume, gestures), music with background playback and notification controls, PDF (zoom, rotate, night mode, go to page)
+- **Text editor** — syntax highlighting, line numbers, bracket matching, indent guides, find & replace, undo/redo, wrap, font size, go-to-line; also appears in the system "Open with" chooser as **Vault X Editor**
+- **Library** — images, videos, audio, documents, APK files, compressed and extracted files, new files and favorites in one place
+
+## Safety & housekeeping
+
+- **App lock** — biometric / device PIN lock for the whole app
+- **Database backup** — export / import the app database, reset it, or back it up to Telegram (uploaded and pinned) and restore from the pinned backup
+- **Updates** — Settings → App updates: GitHub repository link, automatic check, newer releases list
+- **Crash report** — after a crash, the next launch shows the stack trace with a Copy button; secrets (tokens, passwords, keys) are redacted from logs
+- Haptic feedback, exit confirmation, share/tunnel console with live server logs, built-in Help & guides and Privacy policy
+
+## Permissions, explained
+
+Vault X asks only for what its features need, and the powerful ones are optional:
+
+| Permission | Why |
 |---|---|
-| Files | Browse internal + SD/USB, list/grid, sort (newest first by default), hidden files, search, multi-select, copy/cut/paste (also into several folders at once), rename, new file/folder, properties, favorites, recents, storage rings, quick access (Images, Videos, Audio) and categories (New files, APK, Documents, your own shortcuts) |
-| System file access | Optional **Root or Shizuku** (Settings): list, open, copy, rename and delete inside Android/data and Android/obb |
-| File picker | Other apps' "choose a file" can open Vault X's own screens (system picker → side menu → **Vault X**), with multi-select and file-type filtering. Vault X can also be listed as a read-only provider in the system picker (Settings → File picker for other apps). Inside Vault X an in-app picker replaces the system one (Drive upload, vault / keystore / database import) |
-| APK manager | Tools → **APK manager**: installed apps (name, icon, version, size, install date) and the .apk files on the storage; install, uninstall, extract / back up an app's APK (split apps become one `.apks` bundle), share, open app info. Never overwrites the original or an earlier backup |
-| PDF tools | Tools → **PDF tools**: images to one PDF (A4 or picture-size pages), merge PDFs in the order you choose, split a PDF by page range (`1-3, 5, 8-`, one file per range or all in one). Results are new files with a progress bar and Cancel |
-| Media compressor | Tools → **Media compressor**: photos (quality, longest side, JPEG or WebP) and videos (resolution, bit rate, MP4/H.264 via Media3 Transformer). Runs in the background with a notification and Cancel, shows before / after sizes, never overwrites the original |
-| Recycle bin | Delete → bin, restore, delete forever, auto-clean 7/15/30 days; every delete asks "Delete permanently?" |
-| Archives | Create ZIP / 7Z / TAR.GZ; extract ZIP / 7Z / TAR / TAR.GZ / TGZ / GZ (zip-slip safe); browse, rename, move and delete inside a zip without extracting. No RAR |
-| Telegram cloud | Bot API or **TDLib** (your own account). Upload queue with pause / resume / retry, folder structure kept, several channels at once, big files in parts, scheduled auto-backup with de-dup, restore service, upload history, pinned database backup, optional AES-256-GCM encrypted upload (`.vxenc`), Edit caption / Resend / Delete from Telegram |
-| Media upload | Cloud → **Media**: every folder with photos, videos or audio; tick whole folders and channels, upload once or turn on auto upload |
-| Stream | Cloud → **Stream**: videos in your channels (or a pasted t.me link of a public channel / group) play in the browser straight from Telegram, no download; works on other devices on the same Wi-Fi |
-| Share | Per-link server: password or username + password, expiry, folder browser with search, range downloads, wrong-password kill, logs, pause/resume; LAN URL plus a public tunnel (your own domain, Cloudflare quick tunnel, SSH fallback) |
-| Viewers | Image (swipe, zoom, rotate), video (Media3: playlist, speed, subtitles, resume, gestures), music with background playback, PDF (night mode, go to page), text/code editor (find & replace, save / discard prompt) |
-| Tools | Storage analyzer, AES-256-GCM vault (Keystore), app lock (biometric / PIN), themes (Material You / light / dark / AMOLED), FTP server, Google Drive browser (no Google Play services), Cache cleaner (Root / Shizuku), Tunnel console |
-| Updates | Settings → App updates: GitHub repository link, automatic check, list of newer releases, download in the browser |
-| Safety | Haptic feedback, exit confirmation, crash report with a Copy button after a crash |
+| All files access (`MANAGE_EXTERNAL_STORAGE`) | It is a file manager — browsing and managing files everywhere |
+| Install / delete packages | Installing APKs and uninstalling apps from APK Manager |
+| Query all packages | Listing installed apps in APK Manager and detecting Shizuku forks |
+| Usage access | Per-app cache sizes in the cache cleaner |
+| Notifications, foreground service, wake lock, battery-optimization exemption | Uploads, backups, compression, share/FTP/stream servers and music keep running in the background |
+| Internet, network/Wi-Fi state | Telegram, Drive, share links, tunnels, update check |
+| Biometric | App lock |
+| Vibrate | Haptic feedback |
 
-Files uploaded in one Telegram mode can only be downloaded in the same mode (file IDs differ).
+Root and Shizuku are **optional**: without them everything works except system-folder access, downgrade, split install, freeze, batch uninstall, clear data/cache of other apps and the cache cleaner. Vault X never asks for accessibility or device-admin permission.
 
-## Open and run (no manual setup)
+## Build & run
+
 1. Open this folder in **Android Studio Koala (2024.1.1) or newer**.
-2. Let Gradle sync. It downloads automatically:
-   - **Gradle 8.7** (from `gradle-wrapper.properties`; Studio does not need the wrapper JAR for this)
-   - the Android SDK pieces Studio asks to install (accept the prompt)
-   - all libraries from Google/Maven Central
-   - **TDLib 1.8.61** → `com.github.fazilus:tdlib-android:1.8.61` from JitPack (same artifact as Paradox Uploader), arm64-v8a + armeabi-v7a
-   - **cloudflared** (latest, ARM64) → Gradle task `fetchCloudflared` runs before every build and saves it as `app/src/main/jniLibs/arm64-v8a/libcloudflared.so`
+2. Let Gradle sync. It downloads automatically: Gradle 8.7, the Android SDK pieces Studio asks for, all libraries, **TDLib** from JitPack, and **cloudflared** (ARM64) via the `fetchCloudflared` Gradle task.
 3. Press Run. On first launch grant **All files access**.
 
 Command line: `./gradlew assembleDebug` (wrapper included).
 
-> Generated without a compiler in the loop. If sync/build prints an error, paste it to Claude and it gets fixed.
+Things that still need you:
 
-### Things that still need you (cannot be automated)
-- **Telegram API ID + API hash** for TDLib mode: free, from https://my.telegram.org → *API development tools*. Type them once in the app (Settings → Telegram → TDLib), then log in with your phone number/code. (No API ID is needed in *Bot API* mode, only a bot token.)
-
-### Honest notes about the auto-downloaded parts
-- **TDLib:** Telegram publishes no official Maven artifact. This uses a community prebuilt AAR on Maven Central (single maintainer, new). `:+` means newest version, which can change the API; to freeze, replace `+` with an exact version in `app/build.gradle.kts`. A JitPack alternative is listed next to it. If imports `org.drinkless.tdlib.*` fail, that artifact uses a different package and `TdlibClient.kt` needs a small change.
-- **Tunnel console (no Termux needed):** Share tab → *Tunnel console* is a built-in mini terminal. *Go live* starts a tunnel to any local port and shows the public URL; preset buttons (version, binary info, DNS check, network, ping) help debug. Custom commands run via `sh -c` inside the app sandbox (`$CF` = cloudflared path).
-- **Tunnel fallbacks:** cloudflared often cannot resolve DNS on Android (no `/etc/resolv.conf`; apps cannot bind port 53 either, so no shim is possible). The app therefore falls back to a pure-JVM SSH tunnel (localhost.run, then serveo.net) that logs in with an app-generated key. Console button: *SSH live*. A Termux-built cloudflared does NOT fix the DNS issue.
-- **cloudflared:** the official `linux-arm64` build is downloaded. On some Android builds its DNS lookup can fail (no `/etc/resolv.conf`). If tunnels never get a URL, use a Termux/NDK `GOOS=android` build via `tools/install_cloudflared.sh <binary>`; links still work on your local Wi-Fi without it. Download is skipped silently when offline.
+- **Telegram API ID + API hash** for TDLib mode: free, from https://my.telegram.org → *API development tools*. Type them once in the app (Settings → Telegram → TDLib), then log in with your phone number/code. No API ID is needed in Bot API mode, only a bot token.
+- **Google Drive** needs your own OAuth client of type "Desktop app" (steps are shown in the app).
 
 ## Signed release build
+
 Put your keystore at the project root as `mykeystore` (or set `VAULTX_KEYSTORE` to its path), then:
+
 ```
-export KEYSTORE_PASSWORD=... KEY_ALIAS=key0 KEY_PASSWORD=...
+export KEYSTORE_PASSWORD=<your keystore password>
+export KEY_ALIAS=<your key alias>
+export KEY_PASSWORD=<your key password>
 ./gradlew assembleRelease
 ```
 
-## Share links: login and background
-- Optional **username + password** (or password only). Browsers get a login form; wget/curl/players can use HTTP Basic auth. 3 wrong tries disables the link.
-- Links keep running in the background: foreground service (specialUse, no 6 h limit), CPU wake lock, Wi-Fi lock, "Stop sharing" notification action, and the SSH tunnel auto-reconnects (the public URL may change after a reconnect; the link card updates). The Share tab asks you to allow unrestricted battery use; on Realme/Oppo/Xiaomi also enable Auto-start in App settings.
+Alternatively keep the same values in a `keystore.properties` file at the project root (never commit it) and read them from `app/build.gradle.kts`. Keep your keystore and its password safe — losing them means you can never update your signed builds again. That is your own responsibility; Vault X will never ask for them in chat or anywhere else.
 
-## Not included yet
-Dual-pane view, WebDAV server, treemap, two-way sync, folder-as-zip on the share page, SQLCipher database.
 
-## Layout
-```
-data/db        Room · data/files FileOps+TrashRepo · data/telegram TelegramApi, TdlibClient, TgBackend/TgRouter
-data/Settings  DataStore (token + API hash stored Keystore-encrypted) · security/Crypto AES-GCM
-work/          upload worker, backup worker + scheduler · share/ Ktor server, tunnel, manager, service
-ui/            MainActivity (lock + permissions), AppRoot (nav), theme, screens/
-```
+## Credits
 
-## Design system (v2 redesign)
+Built by **D.Paradox**. Key open-source libraries: Jetpack Compose / Material 3, Media3, Room, Coil, Ktor, OkHttp, PdfBox-Android, ARSCLib (APK manifest/resources rewrite), AOSP apksig (V1/V2/V3 signing), Bouncy Castle, Apache Commons Compress, Shizuku API, TDLib, cloudflared.
 
-- `ui/theme/Theme.kt` – brand palette (`VxPalette`), spacing scale (`VxSpace`), status colours (`LocalVxStatus`),
-  typography and shapes. Modes: System, Light, Dark, AMOLED (true black). Brand colours are always used so Vault X stays recognisable.
-- `ui/components/VxComponents.kt` – reusable `VxHeader`, `VxSectionLabel`, `VxCard`, `VxListRow`, `VxIconTile`,
-  `VxStatusPill`, `VxUsageBar`, `VxEmptyState`.
-- Bottom navigation: Files · Cloud · Share · Tools · Settings. Media moved into Tools → Media library.
-- Logo: `branding/vaultx-logo.svg` (+ adaptive & themed-monochrome launcher icon in `res/`).
+## License
 
-## Changelog
-Every version is listed in [CHANGELOG.md](CHANGELOG.md).
+GPL-3.0. Vault X is free and open source, forever — no premium version will ever exist.

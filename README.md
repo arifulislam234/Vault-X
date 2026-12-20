@@ -9,7 +9,7 @@ Package `com.dparadox.vaultx` · minSdk 26 (Android 8.0) · compile/targetSdk 34
 
 Vault X is fully open source and fully free forever. No premium tier, no ads, no account needed — everything it can do, it does for everyone.
 
-> **Release status:** the Marin UI and the features added after v0.2.0 (APK Downgrade, Split Merge, VaultX Installer and more) are in this source tree but have not been published as a public release yet. They are in development / personal use until the author publishes them. The latest public release is v0.2.0.
+> **Release status:** v0.4.3 (versionCode 37) is the latest public release. It includes the Marin UI, APK Downgrade, Split Merge, VaultX Installer and all other features in this source tree.
 
 Version history lives in [CHANGELOG.md](CHANGELOG.md).
 

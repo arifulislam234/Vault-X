@@ -34,3 +34,11 @@ data class VaultItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val originalName: String, val storedName: String, val size: Long, val addedAt: Long
 )
+
+/** One finished/failed/cancelled operation, for Activity history (Feature 8). No file contents are stored. */
+@Entity(tableName = "operation_log")
+data class OperationLog(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String, val title: String, val detail: String,
+    val status: String, val path: String, val at: Long
+)

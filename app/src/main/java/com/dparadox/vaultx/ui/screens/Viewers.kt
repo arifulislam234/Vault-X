@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.dparadox.vaultx.ui.screens
 
@@ -18,13 +18,16 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.foundation.verticalScroll
@@ -70,6 +73,7 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -1465,31 +1469,362 @@ private sealed interface EditorLoad {
 }
 
 private const val EDITOR_MAX_BYTES = 2_000_000
+private const val EDITOR_MAX_TABS = 8
 
-/** In-app editor (file path from VaultX's own browser). */
-@Composable
-fun EditorScreen(path: String, nav: NavController) {
-    val file = remember(path) { File(path) }
-    EditorScreenInternal(
-        displayName = file.name,
-        ext = file.extension,
-        load = {
-            withContext(Dispatchers.IO) {
-                when {
-                    file.length() > EDITOR_MAX_BYTES -> EditorLoad.TooBig
-                    else -> runCatching { EditorLoad.Ok(file.readText()) }
-                        .getOrElse { EditorLoad.Failed(it.message ?: "Cannot read this file") }
+/** Extensions offered by the in-editor "Open file" picker (text/code only). */
+private val EDITOR_TEXT_EXTS = setOf(
+    "txt", "md", "markdown", "kt", "kts", "java", "js", "mjs", "cjs", "ts", "tsx", "jsx",
+    "py", "html", "htm", "css", "scss", "xml", "svg", "json", "jsonc", "sh", "bash", "zsh",
+    "yml", "yaml", "ini", "cfg", "conf", "properties", "toml", "env", "c", "h", "cpp", "cc",
+    "hpp", "rs", "go", "php", "rb", "sql", "gradle", "lua", "dart", "swift", "scala",
+    "groovy", "pl", "pm", "r", "csv", "log", "smali", "pro", "gitignore", "dockerignore"
+)
+
+/** Recently edited files (this process only), newest first. */
+private val recentEditorFiles = mutableStateListOf<String>()
+
+private fun noteRecentEditorFile(path: String) {
+    recentEditorFiles.remove(path)
+    recentEditorFiles.add(0, path)
+    while (recentEditorFiles.size > 12) recentEditorFiles.removeAt(recentEditorFiles.lastIndex)
+}
+
+/**
+ * Per-tab editor state. Held by the tab host (keyed by path) so switching
+ * tabs preserves text, dirty flag, undo/redo, scroll, find and fold state
+ * without keeping every tab's editor composed (RAM on 4 GB phones).
+ */
+private class EditorSession {
+    val valueState = mutableStateOf(TextFieldValue(""))
+    val savedTextState = mutableStateOf("")
+    val loadedState = mutableStateOf(false)
+    val tooBigState = mutableStateOf(false)
+    val loadErrorState = mutableStateOf<String?>(null)
+    val findState = mutableStateOf("")
+    val replState = mutableStateOf("")
+    val showFindState = mutableStateOf(false)
+    val matchCaseState = mutableStateOf(false)
+    val wholeWordState = mutableStateOf(false)
+    val wrapState = mutableStateOf(true)
+    val highlightState = mutableStateOf(true)
+    val indentGuidesState = mutableStateOf(true)
+    val fontSizeState = mutableIntStateOf(13)
+    val lastPushState = mutableLongStateOf(0L)
+    val foldModeState = mutableStateOf(false)
+    val undoStack = mutableStateListOf<TextFieldValue>()
+    val redoStack = mutableStateListOf<TextFieldValue>()
+    val foldedStarts = mutableStateListOf<Int>() // 0-based start lines
+    val scroll = ScrollState(0)
+    val dirty: Boolean
+        get() = loadedState.value && valueState.value.text != savedTextState.value
+}
+
+/**
+ * Brace-block fold ranges: start line (0-based) -> end line (0-based, the
+ * closing-brace line), only where at least one line would be hidden.
+ * Braces inside strings/comments are skipped via the tokenizer's literal
+ * skipper, so a "}" in a string never closes a block. View-only: folding
+ * never modifies the text.
+ */
+private fun computeFoldRanges(text: String, lang: String): Map<Int, Int> {
+    val ranges = HashMap<Int, Int>()
+    val stack = ArrayDeque<Pair<Int, Int>>() // brace index to line
+    var line = 0
+    var i = 0
+    val n = text.length
+    while (i < n) {
+        val c = text[i]
+        if (c == '\n') { line++; i++; continue }
+        if (c == '/' || c == '#' || c == '"' || c == '\'' || c == '`' || c == '-' || c == '[') {
+            val skip = skipLiteral(text, i, n, lang, 0)
+            if (skip > i) {
+                // Count newlines inside the skipped literal/comment.
+                var j = i
+                while (j < skip) { if (text[j] == '\n') line++; j++ }
+                i = skip
+                continue
+            }
+        }
+        when (c) {
+            '{' -> stack.addLast(i to line)
+            '}' -> if (stack.isNotEmpty()) {
+                val (_, startLine) = stack.removeLast()
+                if (line > startLine + 1) {
+                    // Keep the widest range if a line opens several blocks.
+                    val prev = ranges[startLine]
+                    if (prev == null || line > prev) ranges[startLine] = line
                 }
             }
-        },
-        save = { text ->
-            withContext(Dispatchers.IO) {
-                runCatching { file.writeText(text); "Saved" }
-                    .getOrElse { throw it }
-            }
-        },
-        onExit = { nav.popBackStack() }
+        }
+        i++
+    }
+    return ranges
+}
+
+/**
+ * In-app editor (file path from VaultX's own browser), tabbed: up to
+ * [EDITOR_MAX_TABS] files, each with its own [EditorSession] (text, dirty,
+ * undo/redo, scroll, folds). Only the active tab is composed; inactive
+ * sessions stay in memory. Closing a dirty tab, or leaving with dirty
+ * tabs, asks Save / Discard / Cancel first.
+ */
+@Composable
+fun EditorScreen(path: String, nav: NavController) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val tabs = remember(path) { mutableStateListOf(path) }
+    val sessions = remember(path) { HashMap<String, EditorSession>() }
+    var activePath by remember(path) { mutableStateOf(path) }
+    var showPicker by remember { mutableStateOf(false) }
+    var showRecent by remember { mutableStateOf(false) }
+    var closeRequest by remember { mutableStateOf<String?>(null) }
+    var confirmExitAll by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+
+    fun sessionFor(p: String) = sessions.getOrPut(p) { EditorSession() }
+    fun openTab(p: String) {
+        noteRecentEditorFile(p)
+        if (p in tabs) { activePath = p; return }
+        if (tabs.size >= EDITOR_MAX_TABS) {
+            Toast.makeText(ctx, "Tab limit ($EDITOR_MAX_TABS) reached — close a tab first",
+                Toast.LENGTH_LONG).show()
+            return
+        }
+        tabs.add(p)
+        activePath = p
+    }
+    fun removeTab(p: String) {
+        val idx = tabs.indexOf(p)
+        tabs.remove(p)
+        sessions.remove(p)
+        if (tabs.isEmpty()) { nav.popBackStack(); return }
+        if (activePath == p) activePath = tabs[idx.coerceAtMost(tabs.lastIndex)]
+    }
+    fun requestClose(p: String) {
+        if (sessions[p]?.dirty == true) closeRequest = p else removeTab(p)
+    }
+    fun saveTab(p: String, then: () -> Unit) {
+        val session = sessions[p] ?: run { then(); return }
+        val snapshot = session.valueState.value.text
+        busy = true
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { File(p).writeText(snapshot) } }
+                .onSuccess {
+                    session.savedTextState.value = snapshot
+                    Toast.makeText(ctx, "Saved ${File(p).name}", Toast.LENGTH_SHORT).show()
+                    then()
+                }
+                .onFailure {
+                    Toast.makeText(ctx, it.message ?: "Save failed", Toast.LENGTH_LONG).show()
+                }
+            busy = false
+        }
+    }
+    // derivedStateOf: host recomposes only when the dirty flag flips,
+    // not on every keystroke in the active tab.
+    val anyDirty by remember { derivedStateOf { tabs.any { sessions[it]?.dirty == true } } }
+    fun requestExit() { if (anyDirty) confirmExitAll = true else nav.popBackStack() }
+    androidx.activity.compose.BackHandler(anyDirty) { confirmExitAll = true }
+    LaunchedEffect(activePath) { noteRecentEditorFile(activePath) }
+
+    if (showPicker) InAppFilePicker(
+        title = "Open in new tab",
+        multi = false,
+        onDismiss = { showPicker = false },
+        extensions = EDITOR_TEXT_EXTS,
+        onPicked = { files ->
+            showPicker = false
+            files.firstOrNull()?.let { openTab(it.absolutePath) }
+        }
     )
+    if (showRecent) {
+        // Recent files + text siblings of the active file (listed off-thread).
+        var siblings by remember(activePath) { mutableStateOf<List<File>>(emptyList()) }
+        LaunchedEffect(activePath) {
+            siblings = withContext(Dispatchers.IO) {
+                File(activePath).parentFile?.listFiles()
+                    ?.filter { it.isFile && it.extension.lowercase() in EDITOR_TEXT_EXTS }
+                    ?.sortedBy { it.name.lowercase() }?.take(200) ?: emptyList()
+            }
+        }
+        val recent = recentEditorFiles.filter { it !in tabs }
+        AlertDialog(
+            onDismissRequest = { showRecent = false },
+            title = { Text("Open file") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    if (recent.isNotEmpty()) {
+                        item { Text("Recent", style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(vertical = 6.dp)) }
+                        items(recent, key = { "r:$it" }) { p ->
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    showRecent = false; openTab(p)
+                                },
+                                headlineContent = { Text(File(p).name, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis) },
+                                supportingContent = { Text(p, maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis) })
+                        }
+                    }
+                    item { Text("Same folder", style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(vertical = 6.dp)) }
+                    items(siblings, key = { "s:${it.absolutePath}" }) { f ->
+                        ListItem(
+                            modifier = Modifier.clickable {
+                                showRecent = false; openTab(f.absolutePath)
+                            },
+                            headlineContent = { Text(f.name, maxLines = 1,
+                                overflow = TextOverflow.Ellipsis) },
+                            supportingContent = {
+                                Text(if (f.absolutePath in tabs) "Already open" else f.parent ?: "",
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton({ showRecent = false; showPicker = true }) { Text("Browse…") }
+            },
+            dismissButton = { TextButton({ showRecent = false }) { Text("Cancel") } }
+        )
+    }
+    closeRequest?.let { p ->
+        AlertDialog(
+            onDismissRequest = { closeRequest = null },
+            title = { Text("Save changes?") },
+            text = { Text("${File(p).name} has changes that are not saved.") },
+            confirmButton = {
+                TextButton({ closeRequest = null; saveTab(p) { removeTab(p) } },
+                    enabled = !busy) { Text("Save") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({ closeRequest = null }) { Text("Cancel") }
+                    TextButton({ closeRequest = null; removeTab(p) }) { Text("Discard") }
+                }
+            }
+        )
+    }
+    if (confirmExitAll) {
+        val dirtyNames = tabs.filter { sessions[it]?.dirty == true }
+            .joinToString(", ") { File(it).name }
+        AlertDialog(
+            onDismissRequest = { confirmExitAll = false },
+            title = { Text("Save changes?") },
+            text = { Text("Unsaved changes in: $dirtyNames") },
+            confirmButton = {
+                TextButton({
+                    confirmExitAll = false
+                    val dirtyTabs = tabs.filter { sessions[it]?.dirty == true }
+                    busy = true
+                    scope.launch {
+                        var failed = false
+                        for (p in dirtyTabs) {
+                            val session = sessions[p] ?: continue
+                            val snapshot = session.valueState.value.text
+                            runCatching {
+                                withContext(Dispatchers.IO) { File(p).writeText(snapshot) }
+                            }.onSuccess { session.savedTextState.value = snapshot }
+                                .onFailure { failed = true }
+                        }
+                        busy = false
+                        if (failed) Toast.makeText(ctx,
+                            "Some files could not be saved", Toast.LENGTH_LONG).show()
+                        else nav.popBackStack()
+                    }
+                }, enabled = !busy) { Text("Save all") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton({ confirmExitAll = false }) { Text("Cancel") }
+                    TextButton({ confirmExitAll = false; nav.popBackStack() }) {
+                        Text("Discard")
+                    }
+                }
+            }
+        )
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // Tab strip
+        Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LazyRow(
+                    Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(tabs, key = { it }) { p ->
+                        val active = p == activePath
+                        val dirtyTab by remember(p) {
+                            derivedStateOf { sessions[p]?.dirty == true }
+                        }
+                        Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                            color = if (active) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = if (active)
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.clickable { activePath = p }
+                        ) {
+                            Row(
+                                Modifier.padding(start = 10.dp, end = 2.dp,
+                                    top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(File(p).name + if (dirtyTab) " •" else "",
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.widthIn(max = 140.dp))
+                                IconButton({ requestClose(p) },
+                                    Modifier.size(28.dp)) {
+                                    Icon(Icons.Rounded.Close, "Close tab",
+                                        Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+                IconButton({ showRecent = true }) {
+                    Icon(Icons.Rounded.History, "Recent / same folder")
+                }
+                IconButton({ showPicker = true }) {
+                    Icon(Icons.Rounded.Add, "Open file in new tab")
+                }
+            }
+        }
+        val file = File(activePath)
+        // weight(1f): the editor is fillMaxSize, so without this it would
+        // claim the full height and push its status strip off-screen.
+        Box(Modifier.weight(1f)) {
+        key(activePath) {
+            EditorScreenInternal(
+                displayName = file.name,
+                ext = file.extension,
+                session = sessionFor(activePath),
+                handleBack = false,
+                onOpenFile = { showPicker = true },
+                load = {
+                    withContext(Dispatchers.IO) {
+                        when {
+                            file.length() > EDITOR_MAX_BYTES -> EditorLoad.TooBig
+                            else -> runCatching { EditorLoad.Ok(file.readText()) }
+                                .getOrElse {
+                                    EditorLoad.Failed(it.message ?: "Cannot read this file")
+                                }
+                        }
+                    }
+                },
+                save = { text ->
+                    withContext(Dispatchers.IO) { file.writeText(text); "Saved" }
+                },
+                onExit = { requestExit() }
+            )
+        }
+        }
+    }
 }
 
 /**
@@ -1629,30 +1964,38 @@ private fun EditorScreenInternal(
     ext: String,
     load: suspend () -> EditorLoad,
     save: suspend (String) -> String,
-    onExit: () -> Unit
+    onExit: () -> Unit,
+    session: EditorSession? = null,
+    handleBack: Boolean = true,
+    onOpenFile: (() -> Unit)? = null
 ) {
     val ctx = LocalContext.current
-    var value by remember { mutableStateOf(TextFieldValue("")) }
-    var savedText by remember { mutableStateOf("") }
-    var loaded by remember { mutableStateOf(false) }
-    var tooBig by remember { mutableStateOf(false) }
-    var loadError by remember { mutableStateOf<String?>(null) }
+    // Tabbed mode passes a host-held session so state survives tab switches;
+    // single-file (URI) mode keeps its own, exactly as before.
+    val ses = session ?: remember { EditorSession() }
+    var value by ses.valueState
+    var savedText by ses.savedTextState
+    var loaded by ses.loadedState
+    var tooBig by ses.tooBigState
+    var loadError by ses.loadErrorState
     var saving by remember { mutableStateOf(false) }
-    var find by remember { mutableStateOf("") }
-    var repl by remember { mutableStateOf("") }
-    var showFind by remember { mutableStateOf(false) }
-    var matchCase by remember { mutableStateOf(false) }
-    var wholeWord by remember { mutableStateOf(false) }
-    var wrap by remember { mutableStateOf(true) }
-    var highlight by remember { mutableStateOf(true) }
-    var indentGuides by remember { mutableStateOf(true) }
-    var fontSize by remember { mutableIntStateOf(13) }
+    var find by ses.findState
+    var repl by ses.replState
+    var showFind by ses.showFindState
+    var matchCase by ses.matchCaseState
+    var wholeWord by ses.wholeWordState
+    var wrap by ses.wrapState
+    var highlight by ses.highlightState
+    var indentGuides by ses.indentGuidesState
+    var fontSize by ses.fontSizeState
+    var foldMode by ses.foldModeState
+    val foldedStarts = ses.foldedStarts
     var menu by remember { mutableStateOf(false) }
     var gotoLine by remember { mutableStateOf<String?>(null) }
-    val undoStack = remember { mutableStateListOf<TextFieldValue>() }
-    val redoStack = remember { mutableStateListOf<TextFieldValue>() }
-    var lastPush by remember { mutableLongStateOf(0L) }
-    val scroll = rememberScrollState()
+    val undoStack = ses.undoStack
+    val redoStack = ses.redoStack
+    var lastPush by ses.lastPushState
+    val scroll = ses.scroll
     val scope = rememberCoroutineScope()
     val dirty = loaded && value.text != savedText
     val scheme = MaterialTheme.colorScheme
@@ -1687,6 +2030,7 @@ private fun EditorScreenInternal(
     val visualStartsState = remember { mutableStateOf(IntArray(0)) }
 
     LaunchedEffect(displayName) {
+        if (loaded) return@LaunchedEffect // tab switch: keep session state
         when (val r = load()) {
             is EditorLoad.Ok -> { value = TextFieldValue(r.text); savedText = r.text }
             EditorLoad.TooBig -> tooBig = true
@@ -1722,6 +2066,9 @@ private fun EditorScreenInternal(
     }
     fun applyEdit(newValue: TextFieldValue, forceUndo: Boolean = false) {
         if (newValue.text != value.text) {
+            // Folded line numbers would drift after an edit; drop folds
+            // rather than fold the wrong block. Text itself is untouched.
+            if (foldedStarts.isNotEmpty()) foldedStarts.clear()
             // Paste / replace / delete-selection / newline are their own undo
             // step; only single-char typing coalesces within 700 ms.
             val big = forceUndo ||
@@ -1739,6 +2086,7 @@ private fun EditorScreenInternal(
             redoStack.add(value)
             while (redoStack.size > 100) redoStack.removeAt(0)
             value = undoStack.removeAt(undoStack.lastIndex)
+            foldedStarts.clear()
             lastPush = 0L // next edit must not coalesce into the undone chunk
         }
     }
@@ -1746,6 +2094,7 @@ private fun EditorScreenInternal(
         if (redoStack.isNotEmpty()) {
             undoStack.add(value)
             value = redoStack.removeAt(redoStack.lastIndex)
+            foldedStarts.clear()
             lastPush = 0L
         }
     }
@@ -1879,7 +2228,7 @@ private fun EditorScreenInternal(
     }
 
     var confirmExit by remember { mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(dirty) { confirmExit = true }
+    androidx.activity.compose.BackHandler(handleBack && dirty) { confirmExit = true }
     if (confirmExit) AlertDialog(
         onDismissRequest = { confirmExit = false },
         title = { Text("Save changes?") },
@@ -1933,6 +2282,32 @@ private fun EditorScreenInternal(
                         onClick = { indentGuides = !indentGuides; menu = false })
                     DropdownMenuItem(text = { Text("Go to line…") },
                         onClick = { gotoLine = ""; menu = false })
+                    if (onOpenFile != null) DropdownMenuItem(
+                        text = { Text("Open file in new tab…") },
+                        onClick = { menu = false; onOpenFile() })
+                    DropdownMenuItem(text = { Text("Fold block at cursor") },
+                        onClick = {
+                            menu = false
+                            val ranges = computeFoldRanges(
+                                text, editorLanguage(ext, displayName))
+                            // Innermost block containing the cursor line.
+                            val start = ranges.entries
+                                .filter { curLineIdx in it.key..it.value }
+                                .maxByOrNull { it.key }?.key
+                            if (start == null) {
+                                Toast.makeText(ctx, "No brace block at cursor",
+                                    Toast.LENGTH_SHORT).show()
+                            } else {
+                                if (start !in foldedStarts) foldedStarts.add(start)
+                                foldMode = true
+                            }
+                        })
+                    DropdownMenuItem(
+                        text = { Text(if (foldMode) "Folded view: On" else "Folded view: Off") },
+                        onClick = { foldMode = !foldMode; menu = false })
+                    DropdownMenuItem(text = { Text("Unfold all") },
+                        enabled = foldedStarts.isNotEmpty(),
+                        onClick = { foldedStarts.clear(); menu = false })
                     DropdownMenuItem(text = { Text("Font size: $fontSize  (+)") },
                         onClick = { fontSize = (fontSize + 1).coerceAtMost(20) })
                     DropdownMenuItem(text = { Text("Font size: $fontSize  (−)") },
@@ -1971,7 +2346,11 @@ private fun EditorScreenInternal(
         }
         when {
             !loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            tooBig -> Text("File is larger than 2 MB; open it with another app.", Modifier.padding(16.dp))
+            tooBig -> Text(
+                "File is larger than 2 MB, so it was not loaded into the editor " +
+                    "(this protects memory on 4 GB phones). Open it with another " +
+                    "app, or split it into smaller parts first.",
+                Modifier.padding(16.dp))
             loadError != null -> Text("Cannot open this file: $loadError", Modifier.padding(16.dp))
             else -> {
                 val lineHeight = (fontSize * 1.35f).sp
@@ -1996,6 +2375,91 @@ private fun EditorScreenInternal(
                     TextStyle(fontFamily = FontFamily.Monospace, fontSize = fontSize.sp,
                         lineHeight = lineHeight, color = pal.comment)
                 }
+                if (foldMode) {
+                    // Read-only folded view: brace blocks collapse to their
+                    // first line. Folding is view-only and never changes
+                    // the text; "Edit" returns to the normal editor.
+                    val foldRanges = remember(text, ext, displayName) {
+                        computeFoldRanges(text, editorLanguage(ext, displayName))
+                    }
+                    val foldLines = remember(text) { text.split('\n') }
+                    val hidden = remember(foldRanges, foldedStarts.toList(), totalLines) {
+                        val h = BooleanArray(totalLines)
+                        for (start in foldedStarts) {
+                            val end = foldRanges[start] ?: continue
+                            for (l in (start + 1)..minOf(end, totalLines - 1)) h[l] = true
+                        }
+                        h
+                    }
+                    val visibleLines = remember(hidden) {
+                        (0 until totalLines).filter { !hidden[it] }
+                    }
+                    Column(Modifier.weight(1f).background(scheme.surface)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Folded view (read-only). Tap a folded line to " +
+                                    "unfold; long-press a \u25BE line to fold it.",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurfaceVariant)
+                            TextButton({ foldedStarts.clear() },
+                                enabled = foldedStarts.isNotEmpty()) {
+                                Text("Unfold all")
+                            }
+                            Button({ foldMode = false }) { Text("Edit") }
+                        }
+                        HorizontalDivider(color = scheme.outlineVariant)
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                            items(visibleLines, key = { it }) { lineIdx ->
+                                val rangeEnd = foldRanges[lineIdx]
+                                val isFolded = lineIdx in foldedStarts && rangeEnd != null
+                                val lineText = foldLines.getOrElse(lineIdx) { "" }
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .background(
+                                            if (lineIdx == curLineIdx) pal.currentLine
+                                            else Color.Transparent)
+                                        .combinedClickable(
+                                            onClick = {
+                                                if (isFolded) foldedStarts.remove(lineIdx)
+                                            },
+                                            onLongClick = {
+                                                if (rangeEnd != null && !isFolded)
+                                                    foldedStarts.add(lineIdx)
+                                            })
+                                        .padding(horizontal = 8.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        (lineIdx + 1).toString()
+                                            .padStart(totalLines.toString().length),
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = fontSize.sp, lineHeight = lineHeight,
+                                        color = pal.comment)
+                                    Text(
+                                        when {
+                                            isFolded -> " \u25B8 "
+                                            rangeEnd != null -> " \u25BE "
+                                            else -> "   "
+                                        },
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = fontSize.sp, lineHeight = lineHeight,
+                                        color = scheme.primary)
+                                    Text(
+                                        if (isFolded)
+                                            lineText + "  \u2026 }  (" +
+                                                (rangeEnd!! - lineIdx) + " lines hidden)"
+                                        else lineText,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = fontSize.sp, lineHeight = lineHeight,
+                                        color = scheme.onSurface)
+                                }
+                            }
+                        }
+                    }
+                } else
                 Row(Modifier.weight(1f).background(scheme.surface).clipToBounds()) {
                   Canvas(Modifier.width(gutterWidth).fillMaxHeight()
                         .background(scheme.surfaceContainerLow)) {

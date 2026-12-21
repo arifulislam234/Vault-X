@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.*
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -207,6 +209,13 @@ fun AppRoot() {
         composable("arsc/{p}", arg) { ArscViewerScreen(Nav.dec(it.arguments?.getString("p")), nav) }
         composable("apktool/{p}", arg) { ApkToolScreen(Nav.dec(it.arguments?.getString("p")), nav) }
         composable("smali/{p}", arg) { SmaliScreen(Nav.dec(it.arguments?.getString("p")), nav) }
+        composable("operations") { OperationsCenterScreen(nav) }
+        composable("workbench/{p}", arg) { ApkWorkbenchScreen(Nav.dec(it.arguments?.getString("p")), nav) }
+        composable("projects") { ProjectsScreen(nav, main) }
+        composable("activity") { ActivityScreen(nav) }
+        composable("globalsearch") { GlobalSearchScreen(nav, main) }
+        composable("recovery") { RecoveryScreen(nav) }
+        composable("diagnostics") { DiagnosticsScreen(nav) }
     }
 }
 
@@ -639,7 +648,11 @@ private fun VxFloatingBottomBar(
                             )
                         ) else Modifier
                     )
-                    .clickable { onSelect(index) },
+                    .clickable { onSelect(index) }
+                    .androidx.compose.ui.semantics.semantics {
+                        this.selected = selected
+                        contentDescription = item.label
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -669,7 +682,7 @@ private fun VxFloatingBottomBar(
                             UiStyle.MARIN -> Color.White
                             UiStyle.MAIN -> Color.White
                         }) else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                     if (selected) {
                         Spacer(Modifier.width(VxSpace.sm))

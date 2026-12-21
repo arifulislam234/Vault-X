@@ -40,3 +40,11 @@ interface VaultDao {
     @Insert suspend fun insert(v: VaultItem)
     @Delete suspend fun delete(v: VaultItem)
 }
+
+@Dao
+interface OpLogDao {
+    @Query("SELECT * FROM operation_log ORDER BY at DESC LIMIT 200") fun all(): Flow<List<OperationLog>>
+    @Insert suspend fun insert(o: OperationLog)
+    @Query("DELETE FROM operation_log WHERE id NOT IN (SELECT id FROM operation_log ORDER BY at DESC LIMIT 500)") suspend fun prune()
+    @Query("DELETE FROM operation_log") suspend fun clear()
+}

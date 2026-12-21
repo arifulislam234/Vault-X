@@ -15,6 +15,7 @@ import com.dparadox.vaultx.data.db.MIGRATION_2_3
 import com.dparadox.vaultx.data.db.MIGRATION_3_4
 import com.dparadox.vaultx.data.db.MIGRATION_4_5
 import com.dparadox.vaultx.data.db.MIGRATION_5_6
+import com.dparadox.vaultx.data.db.MIGRATION_6_7
 import com.dparadox.vaultx.data.files.TrashRepo
 import com.dparadox.vaultx.media.MusicPlayer
 import com.dparadox.vaultx.share.ShareManager
@@ -30,7 +31,7 @@ import java.util.concurrent.TimeUnit
 class ServiceLocator(app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val db: AppDatabase = Room.databaseBuilder(app, AppDatabase::class.java, "vaultx.db")
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
         .fallbackToDestructiveMigration().build()
     val settings = Settings(app)
     val http: OkHttpClient = OkHttpClient.Builder()
@@ -42,6 +43,7 @@ class ServiceLocator(app: Application) {
     val trash = TrashRepo(db.trashDao(), settings)
     val share = ShareManager(app, db, scope, settings)
     val music = MusicPlayer(app)
+    val queue = com.dparadox.vaultx.data.files.OperationQueue(scope, db.opLogDao())
 }
 
 class VaultXApp : Application(), ImageLoaderFactory {

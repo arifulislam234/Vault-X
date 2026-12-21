@@ -25,7 +25,11 @@ import com.dparadox.vaultx.ui.theme.VxOverline
 import com.dparadox.vaultx.ui.theme.VxSpace
 import kotlinx.coroutines.launch
 
-/** Tools tab: groups existing utilities (analyzer, vault, app lock, theme, media, recycle bin, console, help). */
+/**
+ * Tools tab as a Tools Hub: every existing utility kept exactly once
+ * (plus the hero Analyze / Recycle bin shortcuts), grouped by purpose —
+ * APK, file, code, archive/media, cloud & share, security, project tools.
+ */
 @Composable
 fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
     val ctx = LocalContext.current
@@ -42,11 +46,11 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
         Column(Modifier.padding(horizontal = VxSpace.screen), verticalArrangement = Arrangement.spacedBy(VxSpace.md)) {
             val heroFg = heroForeground()
             VxHeroCard {
-                Text("STORAGE & UTILITIES", style = VxOverline, color = heroFg.copy(alpha = 0.78f))
+                Text("TOOLS HUB", style = VxOverline, color = heroFg.copy(alpha = 0.78f))
                 Spacer(Modifier.height(4.dp))
-                Text("Keep it clean", style = MaterialTheme.typography.headlineMedium, color = heroFg)
+                Text("Every tool, organized", style = MaterialTheme.typography.headlineMedium, color = heroFg)
                 Text(
-                    "Analyze storage, manage encrypted vault and recycle bin",
+                    "APK workbench, file tools, projects and security — grouped by purpose",
                     style = MaterialTheme.typography.bodyMedium,
                     color = heroFg.copy(alpha = 0.78f)
                 )
@@ -67,30 +71,51 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
                 }
             }
 
-            VxSectionLabel("All tools")
+            VxSectionLabel("APK Tools")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
-                ToolTile(Icons.Rounded.Dns, VxColor.CatDocs, "FTP server", "Access from network", Modifier.weight(1f)) { nav.navigate("ftp") }
-                ToolTile(Icons.Rounded.CloudQueue, VxColor.CatApks, "Google Drive", "Browse & sync", Modifier.weight(1f)) { nav.navigate("drive") }
+                ToolTile(Icons.Rounded.Android, VxColor.CatApks, "APK manager", "Apps, extract, install", Modifier.weight(1f)) { nav.navigate("apks") }
+                ToolTile(Icons.Rounded.Handyman, VxColor.CatApks, "APK Operations", "Workbench, projects, queue", Modifier.weight(1f)) { nav.navigate("operations") }
             }
+            VxCard(padding = VxSpace.xs) {
+                VxListRow(Icons.Rounded.Compare, "File compare", "Hash, first difference, line diff", tint = VxColor.CatDocs.second, onClick = { nav.navigate("compare") })
+            }
+
+            VxSectionLabel("File Tools")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
                 ToolTile(Icons.Rounded.DonutLarge, VxColor.CatVideos, "Storage analyzer", "Find large files", Modifier.weight(1f)) { nav.navigate("analyzer") }
                 ToolTile(Icons.Rounded.DeleteOutline, VxColor.CatImages, "Recycle bin", "Restore or clear", Modifier.weight(1f)) { nav.navigate("trash") }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
                 ToolTile(Icons.Rounded.CleaningServices, VxColor.CatApks, "Cache cleaner", "All apps · Root / Shizuku", Modifier.weight(1f)) { nav.navigate("cache") }
-                ToolTile(Icons.Rounded.Android, VxColor.CatApks, "APK manager", "Apps, extract, install", Modifier.weight(1f)) { nav.navigate("apks") }
+                ToolTile(Icons.Rounded.PermMedia, VxColor.CatAudio, "Media library", "Videos, music, photos", Modifier.weight(1f)) { nav.navigate("media") }
             }
+
+            VxSectionLabel("Code Tools")
+            VxCard(padding = VxSpace.xs) {
+                VxListRow(Icons.Rounded.Terminal, "Share console", "Live server logs", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("console") })
+            }
+
+            VxSectionLabel("Archive & Media")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
                 ToolTile(Icons.Rounded.PictureAsPdf, VxColor.CatDocs, "PDF tools", "Merge, split, images to PDF", Modifier.weight(1f)) { nav.navigate("pdftools") }
                 ToolTile(Icons.Rounded.Compress, VxColor.CatVideos, "Media compressor", "Shrink photos and videos", Modifier.weight(1f)) { nav.navigate("compress") }
             }
+
+            VxSectionLabel("Cloud & Share")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
-                ToolTile(Icons.Rounded.PermMedia, VxColor.CatAudio, "Media library", "Videos, music, photos", Modifier.weight(1f)) { nav.navigate("media") }
-                ToolTile(Icons.Rounded.Lock, VxColor.CatFolders, "Encrypted vault", "AES private files", Modifier.weight(1f)) { nav.navigate("vault") }
+                ToolTile(Icons.Rounded.Dns, VxColor.CatDocs, "FTP server", "Access from network", Modifier.weight(1f)) { nav.navigate("ftp") }
+                ToolTile(Icons.Rounded.CloudQueue, VxColor.CatApks, "Google Drive", "Browse & sync", Modifier.weight(1f)) { nav.navigate("drive") }
             }
 
             VxSectionLabel("Security")
             VxCard(padding = VxSpace.xs) {
+                VxListRow(
+                    icon = Icons.Rounded.Lock,
+                    title = "Encrypted vault",
+                    supporting = "AES private files",
+                    tint = VxColor.CatFolders.second,
+                    onClick = { nav.navigate("vault") }
+                )
                 VxListRow(
                     icon = Icons.Rounded.Fingerprint,
                     title = "App lock",
@@ -112,10 +137,19 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
                 )
             }
 
+            VxSectionLabel("Workspace")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
+                ToolTile(Icons.Rounded.Workspaces, VxColor.CatFolders, "Projects", "Backup & continue", Modifier.weight(1f)) { nav.navigate("projects") }
+                ToolTile(Icons.Rounded.Search, VxColor.CatDocs, "Global search", "Files, tools, recents", Modifier.weight(1f)) { nav.navigate("globalsearch") }
+            }
+            VxCard(padding = VxSpace.xs) {
+                VxListRow(Icons.Rounded.History, "Activity & queue", "Status, failures, cancel, retry", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("activity") })
+                VxListRow(Icons.Rounded.Restore, "Recovery & backup", "Interrupted operations", tint = VxColor.CatFolders.second, onClick = { nav.navigate("recovery") })
+                VxListRow(Icons.Rounded.MonitorHeart, "Diagnostics", "Permissions, storage, memory", tint = VxColor.CatImages.second, onClick = { nav.navigate("diagnostics") })
+            }
+
             VxSectionLabel("More")
             VxCard(padding = VxSpace.xs) {
-                VxListRow(Icons.Rounded.Compare, "File compare", "Hash, first difference, line diff", tint = VxColor.CatDocs.second, onClick = { nav.navigate("compare") })
-                VxListRow(Icons.Rounded.Terminal, "Share console", "Live server logs", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("console") })
                 VxListRow(Icons.AutoMirrored.Rounded.HelpOutline, "Help & guides", "Set up sharing and cloud tools", tint = VxColor.CatAudio.second, onClick = { nav.navigate("help") })
                 VxListRow(Icons.Rounded.Tune, "All settings", "Domain, sharing, storage", tint = VxColor.Primary, onClick = onOpenSettings)
             }

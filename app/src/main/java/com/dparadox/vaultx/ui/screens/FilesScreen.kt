@@ -448,19 +448,102 @@ private fun Dashboard(vm: FilesViewModel, nav: NavController, main: MainViewMode
     val recents by vm.recents.collectAsState()
     val ctx = LocalContext.current
     val priv by remember { (ctx.applicationContext as com.dparadox.vaultx.VaultXApp).sl.settings.privMode }.collectAsState("off")
+
+    // Recent decoded / smali projects, scanned off the main thread and bounded:
+    // at most 40 subfolders per root are inspected and only the 8 newest are kept.
+    // Triple = folder name, kind label, last-modified millis (read on IO).
+    var recentProjects by remember { mutableStateOf<List<Triple<String, String, Long>>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        recentProjects = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val download = File(vm.storageRoot(), "Download")
+            listOf("VaultX_Decoded" to "Decoded APK", "VaultX_Smali" to "Smali project")
+                .flatMap { (dirName, kind) ->
+                    runCatching {
+                        File(download, dirName).listFiles()
+                            ?.filter { it.isDirectory }
+                            ?.take(40)
+                            ?.map { Triple(it.name, kind, it.lastModified()) }
+                            ?: emptyList()
+                    }.getOrDefault(emptyList())
+                }
+                .sortedByDescending { it.third }
+                .take(8)
+        }
+    }
+
+    // One real shortcut card: icon badge + title + supporting text, taps navigate.
+    val commandTile: @Composable (
+        androidx.compose.ui.graphics.vector.ImageVector, String, String,
+        Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color>, String, Modifier
+    ) -> Unit = { icon, title, subtitle, colors, route, modifier ->
+        VxCard(modifier = modifier, onClick = {
+            when (route) {
+                "decoded" -> vm.go(File(vm.storageRoot(), "Download/VaultX_Decoded"))
+                "recents" -> { main.pendingFilesAction = "recents"; main.tab = 0 }
+                "searchfiles" -> { main.pendingFilesAction = "search"; main.tab = 0 }
+                else -> nav.navigate(route)
+            }
+        }, padding = VxSpace.md) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                VxBadge(icon = icon, lightColor = colors.first, baseColor = colors.second, size = 42.dp)
+                Spacer(Modifier.width(VxSpace.sm))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+
     LazyColumn(contentPadding = PaddingValues(bottom = 132.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
+        item(key = "cc-topbar") {
             VxTopAppBar(
                 subtitle = "Your Files. Your Cloud.",
                 onSettings = { nav.navigate("settings") }
             )
         }
-        items(vm.volumes) { v ->
+        item(key = "cc-hero") {
+            Box(Modifier.padding(horizontal = VxSpace.screen)) {
+                val heroFg = heroForeground()
+                VxHeroCard {
+                    Text("VAULT X", style = VxOverline, color = heroFg.copy(alpha = 0.78f))
+                    Spacer(Modifier.height(4.dp))
+                    Text("Command Center", style = MaterialTheme.typography.headlineMedium, color = heroFg)
+                    Text(
+                        "Files, APK workbench, projects and operations — everything in one place",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = heroFg.copy(alpha = 0.78f)
+                    )
+                    Spacer(Modifier.height(VxSpace.lg))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.sm)) {
+                        VxHeroSolidButton(
+                            text = "Search files",
+                            icon = Icons.Rounded.Search,
+                            onClick = { main.pendingFilesAction = "search"; main.tab = 0 },
+                            modifier = Modifier.weight(1f)
+                        )
+                        VxHeroGlassButton(
+                            text = "Decoded projects",
+                            icon = Icons.Rounded.Folder,
+                            onClick = { vm.go(File(vm.storageRoot(), "Download/VaultX_Decoded")) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+        items(vm.volumes, key = { "vol-" + it.root.path }) { v ->
             Box(Modifier.padding(horizontal = VxSpace.screen)) {
                 StorageCard(v, onBrowse = { vm.go(v.root) }, onDrive = { nav.navigate("drive") }, onShare = { main.tab = 2 })
             }
         }
-        item {
+        item(key = "cc-quick-chips") {
             LazyRow(contentPadding = PaddingValues(horizontal = VxSpace.screen), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { AssistChip({ nav.navigate("trash") }, { Text("Recycle bin") }, leadingIcon = { Icon(Icons.Rounded.Delete, null) }) }
                 item { AssistChip({ nav.navigate("analyzer") }, { Text("Storage analyzer") }, leadingIcon = { Icon(Icons.Rounded.PieChart, null) }) }
@@ -473,15 +556,90 @@ private fun Dashboard(vm: FilesViewModel, nav: NavController, main: MainViewMode
                 }
             }
         }
-        item { Box(Modifier.padding(horizontal = VxSpace.screen)) { QuickAccess(vm, nav) } }
+        item(key = "cc-shortcuts-label") { VxSectionLabel("Command shortcuts", Modifier.padding(horizontal = VxSpace.screen)) }
+        item(key = "cc-shortcuts") {
+            Column(
+                Modifier.padding(horizontal = VxSpace.screen),
+                verticalArrangement = Arrangement.spacedBy(VxSpace.md)
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
+                    commandTile(Icons.Rounded.Handyman, "APK Workbench", "Pick an APK to inspect & edit", VxColor.CatApks, "apks", Modifier.weight(1f))
+                    commandTile(Icons.Rounded.Folder, "Decoded projects", "Download/VaultX_Decoded", VxColor.CatFolders, "decoded", Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
+                    commandTile(Icons.Rounded.History, "Recents", "Recently opened files", VxColor.CatDownloads, "recents", Modifier.weight(1f))
+                    commandTile(Icons.Rounded.Search, "Search files", "Find files in storage", VxColor.CatDocs, "searchfiles", Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
+                    commandTile(Icons.Rounded.PieChart, "Storage analyzer", "Large files & duplicates", VxColor.CatVideos, "analyzer", Modifier.weight(1f))
+                    commandTile(Icons.Rounded.Lock, "Encrypted vault", "AES private files", VxColor.CatAudio, "vault", Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.md)) {
+                    commandTile(Icons.Rounded.Compare, "File compare", "Hash & line diff", VxColor.CatDocs, "compare", Modifier.weight(1f))
+                    commandTile(Icons.Rounded.Terminal, "Share console", "Live server logs", VxColor.CatDownloads, "console", Modifier.weight(1f))
+                }
+            }
+        }
+        item(key = "cc-recent-projects") {
+            Column {
+                VxSectionLabel(
+                    "Recent projects",
+                    Modifier.padding(horizontal = VxSpace.screen),
+                    trailing = { TextButton({ vm.go(File(vm.storageRoot(), "Download/VaultX_Decoded")) }) { Text("View all") } }
+                )
+                if (recentProjects.isEmpty()) {
+                    Box(Modifier.padding(horizontal = VxSpace.screen)) {
+                        VxCard(modifier = Modifier.fillMaxWidth(), padding = VxSpace.xs) {
+                            VxListRow(
+                                icon = Icons.Rounded.Code,
+                                title = "No projects yet",
+                                supporting = "Decode or disassemble an APK and it will appear here",
+                                tint = VxColor.CatApks.second,
+                                onClick = { nav.navigate("apks") }
+                            )
+                        }
+                    }
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = VxSpace.screen),
+                        horizontalArrangement = Arrangement.spacedBy(VxSpace.md)
+                    ) {
+                        items(recentProjects, key = { "proj-" + it.second + "-" + it.first }, contentType = { "project" }) { project ->
+                            VxCard(
+                                modifier = Modifier.width(190.dp),
+                                onClick = { vm.go(File(vm.storageRoot(), if (project.second.startsWith("Smali")) "Download/VaultX_Smali" else "Download/VaultX_Decoded")) },
+                                padding = VxSpace.md
+                            ) {
+                                VxBadge(
+                                    icon = if (project.second.startsWith("Smali")) Icons.Rounded.Code else Icons.Rounded.Folder,
+                                    lightColor = VxColor.CatApks.first,
+                                    baseColor = VxColor.CatApks.second,
+                                    size = 42.dp
+                                )
+                                Spacer(Modifier.height(VxSpace.sm))
+                                Text(project.first, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${project.second} \u2022 ${dateFmt.format(Date(project.third))}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item(key = "cc-quick-access") { Box(Modifier.padding(horizontal = VxSpace.screen)) { QuickAccess(vm, nav) } }
         val favFiles = favs.map { File(it.path) }.filter { it.exists() }
         if (favFiles.isNotEmpty()) {
-            item { VxSectionLabel("Favorites", Modifier.padding(horizontal = VxSpace.screen)) }
+            item(key = "cc-favorites-label") { VxSectionLabel("Favorites", Modifier.padding(horizontal = VxSpace.screen)) }
             items(favFiles, key = { "f" + it.path }, contentType = { "row" }) { f -> FileRow(f, false, false, { open(f) }, {}) }
         }
         val recFiles = recents.map { File(it.path) }.filter { it.exists() }
         if (recFiles.isNotEmpty()) {
-            item { VxSectionLabel("Recent", Modifier.padding(horizontal = VxSpace.screen)) }
+            item(key = "cc-recent-label") { VxSectionLabel("Recent", Modifier.padding(horizontal = VxSpace.screen)) }
             items(recFiles, key = { "r" + it.path }, contentType = { "row" }) { f -> FileRow(f, false, false, { open(f) }, {}) }
         }
     }
@@ -1103,12 +1261,19 @@ private fun DualPaneBrowser(
         vm.dualActivate(pane)
         vm.toggle(f)
     }
+    val dualCtx = LocalContext.current
     fun toOtherPane(cut: Boolean) {
         val dest = vm.dualOtherDir() ?: return
+        val count = vm.selected.size
         vm.clip = vm.selectedFiles()
         vm.cut = cut
         vm.selected = emptySet()
         vm.paste(listOf(dest))
+        android.widget.Toast.makeText(
+            dualCtx,
+            (if (cut) "Moving " else "Copying ") + count + " item(s) to " + dest.name,
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
     }
 
     val navInset = with(androidx.compose.ui.platform.LocalDensity.current) {
@@ -1134,9 +1299,15 @@ private fun DualPaneBrowser(
                     style = MaterialTheme.typography.titleMedium, maxLines = 1
                 )
                 Text(
-                    "Dual-Pane", style = MaterialTheme.typography.bodySmall,
+                    if (vm.selected.isNotEmpty())
+                        "Tap more to add · long-press started selection"
+                    else "Dual-Pane · " + (if (vm.dualActive == 0) "left" else "right") + " pane active",
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1
                 )
+            }
+            if (vm.selected.isNotEmpty()) {
+                IconButton({ vm.selected = emptySet() }) { Icon(Icons.Rounded.Close, "Clear selection") }
             }
             IconButton({ onSearching(!searching); if (searching) query = "" }) { Icon(Icons.Rounded.Search, "Search") }
             Box {
@@ -1203,11 +1374,11 @@ private fun DualPaneBrowser(
             ) {
                 FilledTonalButton({ toOtherPane(false) }, Modifier.weight(1f)) {
                     Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp)); Text("Copy to other pane", maxLines = 1)
+                    Spacer(Modifier.width(6.dp)); Text("Copy to " + (vm.dualOtherDir()?.name ?: "other pane"), maxLines = 1)
                 }
                 FilledTonalButton({ toOtherPane(true) }, Modifier.weight(1f)) {
                     Icon(Icons.Rounded.ContentCut, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp)); Text("Move to other pane", maxLines = 1)
+                    Spacer(Modifier.width(6.dp)); Text("Move to " + (vm.dualOtherDir()?.name ?: "other pane"), maxLines = 1)
                 }
             }
         } else if (vm.clip.isNotEmpty()) {
@@ -1283,7 +1454,9 @@ private fun DualPane(
                 maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                "Folders: ${items.count { it.isDirectory }}  Files: ${items.count { !it.isDirectory }}",
+                (if (active) "● Active · " else "") +
+                    "Folders: ${items.count { it.isDirectory }}  Files: ${items.count { !it.isDirectory }}" +
+                    items.count { it.path in vm.selected }.let { if (it > 0) "  ·  $it selected" else "" },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1

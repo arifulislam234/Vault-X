@@ -1,0 +1,26 @@
+name: Build Vault X
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - run: ./gradlew assembleDebug --build-cache --parallel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VaultX-APK
+          path: app/build/outputs/apk/debug/*.apk

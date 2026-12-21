@@ -159,7 +159,7 @@ fun VxTopAppBar(
             .padding(horizontal = VxSpace.md, vertical = VxSpace.sm),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (alt && openDrawer != null) {
+        if (openDrawer != null) {
             IconButton(onClick = openDrawer) {
                 Icon(Icons.Rounded.Menu, contentDescription = "Menu", tint = MaterialTheme.colorScheme.onSurface)
             }

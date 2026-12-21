@@ -17,6 +17,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +62,11 @@ fun HexViewerScreen(path: String, nav: NavController) {
     var searchText by rememberSaveable(path) { mutableStateOf("") }
     var searchHex by rememberSaveable(path) { mutableStateOf(true) }
     var highlight by remember(path) { mutableLongStateOf(-1L) }
+    var highlightLen by remember(path) { mutableIntStateOf(1) }
+    var selStart by remember(path) { mutableLongStateOf(-1L) }
+    var selEnd by remember(path) { mutableLongStateOf(-1L) }
+    var backupBeforeSave by rememberSaveable(path) { mutableStateOf(true) }
+    val clipboard = LocalClipboardManager.current
 
     LaunchedEffect(path, pageStart, reload) {
         val r = withContext(Dispatchers.IO) {
@@ -103,6 +110,7 @@ fun HexViewerScreen(path: String, nav: NavController) {
             if (found == null) snack.showSnackbar("Not found")
             else {
                 highlight = found
+                highlightLen = needle.size
                 goto(found)
                 snack.showSnackbar("Found at 0x${found.toString(16).uppercase()} ($found)")
             }
@@ -115,6 +123,14 @@ fun HexViewerScreen(path: String, nav: NavController) {
             val r = withContext(Dispatchers.IO) {
                 runCatching {
                     require(file.isFile && file.canWrite()) { "File is not writable" }
+                    if (backupBeforeSave) {
+                        var backup = File(file.parentFile, file.name + ".bak")
+                        if (backup.exists()) {
+                            backup = File(file.parentFile,
+                                file.name + "." + System.currentTimeMillis() + ".bak")
+                        }
+                        file.copyTo(backup, overwrite = false)
+                    }
                     RandomAccessFile(file, "rw").use { raf ->
                         edits.forEach { (off, value) ->
                             require(off in 0 until raf.length()) { "Offset $off is outside the file" }
@@ -132,6 +148,52 @@ fun HexViewerScreen(path: String, nav: NavController) {
                 snack.showSnackbar("Saved $n patched byte(s)")
             }.onFailure { snack.showSnackbar("Save failed: ${it.message}") }
         }
+    }
+
+    fun copyRange(asText: Boolean) {
+        val start = minOf(selStart, selEnd)
+        val end = maxOf(selStart, selEnd)
+        if (selStart < 0 || end < start) {
+            scope.launch { snack.showSnackbar("Tap a byte, then tap another byte to select a range") }
+            return
+        }
+        val len = end - start + 1
+        if (len > 64 * 1024) {
+            scope.launch { snack.showSnackbar("Selection is $len bytes; copy is capped at 64 KB") }
+            return
+        }
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    val buf = ByteArray(len.toInt())
+                    RandomAccessFile(file, "r").use { raf ->
+                        raf.seek(start); raf.readFully(buf)
+                    }
+                    // Unsaved patches inside the range are what the user sees.
+                    for ((off, v) in edits) {
+                        if (off in start..end) buf[(off - start).toInt()] = v
+                    }
+                    buf
+                }.getOrNull()
+            }
+            if (bytes == null) {
+                snack.showSnackbar("Copy failed")
+            } else {
+                clipboard.setText(AnnotatedString(
+                    if (asText) String(bytes, Charsets.UTF_8)
+                    else bytes.joinToString(" ") { "%02X".format(it) }
+                ))
+                snack.showSnackbar("Copied $len byte(s) from 0x${start.toString(16).uppercase()}")
+            }
+        }
+    }
+
+    fun copyPage() {
+        val bytes = page ?: return
+        if (bytes.isEmpty()) return
+        val shown = ByteArray(bytes.size) { i -> edits[pageStart + i] ?: bytes[i] }
+        clipboard.setText(AnnotatedString(shown.joinToString(" ") { "%02X".format(it) }))
+        scope.launch { snack.showSnackbar("Copied this page (${bytes.size} bytes) as hex") }
     }
 
     Scaffold(
@@ -188,7 +250,7 @@ fun HexViewerScreen(path: String, nav: NavController) {
                 Button({
                     val off = parseOffset(jumpText)
                     if (off == null) scope.launch { snack.showSnackbar("Bad offset") }
-                    else { highlight = off; goto(off) }
+                    else { highlight = off; highlightLen = 1; goto(off) }
                 }) { Text("Go") }
             }
 
@@ -218,6 +280,44 @@ fun HexViewerScreen(path: String, nav: NavController) {
                     enabled = writable
                 )
             }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Backup (.bak) before save", style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f))
+                Switch(checked = backupBeforeSave, onCheckedChange = { backupBeforeSave = it })
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    when {
+                        selStart < 0 -> "Tap a byte to select; tap another for a range"
+                        selEnd < 0 || selEnd == selStart ->
+                            "Selected 0x${selStart.toString(16).uppercase()} ($selStart)"
+                        else -> "Selected 0x${minOf(selStart, selEnd).toString(16).uppercase()}" +
+                            "–0x${maxOf(selStart, selEnd).toString(16).uppercase()}" +
+                            " (${kotlin.math.abs(selEnd - selStart) + 1} bytes)"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton({ copyRange(asText = false) }, enabled = selStart >= 0) { Text("Copy hex") }
+                TextButton({ copyRange(asText = true) }, enabled = selStart >= 0) { Text("Copy text") }
+                TextButton({ copyPage() }, enabled = page?.isNotEmpty() == true) { Text("Copy page") }
+                if (selStart >= 0) TextButton({ selStart = -1L; selEnd = -1L }) { Text("Clear") }
+            }
+            if (fileSize > 0) Text(
+                "Showing 0x${pageStart.toString(16).uppercase()}–" +
+                    "0x${(minOf(pageStart + HEX_PAGE, fileSize) - 1).toString(16).uppercase()} " +
+                    "of $fileSize bytes",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
             if (!writable && fileSize >= 0) Text(
                 "This file is not writable, so patching is disabled.",
                 style = MaterialTheme.typography.labelMedium,
@@ -259,9 +359,13 @@ fun HexViewerScreen(path: String, nav: NavController) {
                                         val off = rowOff + col
                                         if (idx < bytes.size) {
                                             val value = edits[off] ?: bytes[idx]
+                                            val inSelection = selStart >= 0 &&
+                                                off in minOf(selStart, if (selEnd < 0) selStart else selEnd)..
+                                                    maxOf(selStart, if (selEnd < 0) selStart else selEnd)
                                             val bg = when {
                                                 off in edits -> editedColor
-                                                off == highlight -> highlightColor
+                                                inSelection -> MaterialTheme.colorScheme.tertiaryContainer
+                                                highlight >= 0 && off in highlight until highlight + highlightLen -> highlightColor
                                                 else -> Color.Transparent
                                             }
                                             Text(
@@ -269,7 +373,15 @@ fun HexViewerScreen(path: String, nav: NavController) {
                                                 fontFamily = FontFamily.Monospace, fontSize = 12.sp,
                                                 modifier = Modifier
                                                     .background(bg)
-                                                    .clickable(enabled = editMode) { patchAt = off }
+                                                    .clickable {
+                                                        if (editMode) {
+                                                            selStart = off; selEnd = off; patchAt = off
+                                                        } else if (selStart < 0 || (selEnd >= 0 && selEnd != selStart)) {
+                                                            selStart = off; selEnd = off
+                                                        } else {
+                                                            selEnd = off
+                                                        }
+                                                    }
                                                     .padding(horizontal = 2.dp, vertical = 1.dp)
                                             )
                                         } else {
@@ -339,7 +451,10 @@ fun HexViewerScreen(path: String, nav: NavController) {
         text = {
             Text(
                 "${edits.size} byte(s) will be written back into the original file in place. " +
-                    "There is no undo — keep a backup copy if this file matters."
+                    (if (backupBeforeSave)
+                        "A backup of the current file is kept next to it as ${file.name}.bak first."
+                    else
+                        "Backup is OFF: there is no undo. Turn on \"Backup (.bak) before save\" if this file matters.")
             )
         },
         confirmButton = {

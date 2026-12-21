@@ -37,6 +37,10 @@ private sealed interface ZipAction {
     data class CopyTo(val paths: List<String>) : ZipAction
     data class MoveTo(val paths: List<String>) : ZipAction
     data class Rename(val path: String, val isDir: Boolean = false) : ZipAction
+    /** Add picked files into the folder currently being browsed. */
+    data object AddFiles : ZipAction
+    /** Replace one entry's contents with a picked file. */
+    data class ReplaceEntry(val path: String) : ZipAction
 }
 
 /** Browse a ZIP without extracting it: open files, copy/move out, rename inside the zip. */
@@ -53,6 +57,8 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
     var action by remember { mutableStateOf<ZipAction?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<List<String>?>(null) }
+    var integrity by remember { mutableStateOf<ZipTools.IntegrityReport?>(null) }
+    var showArchiveInfo by remember { mutableStateOf(false) }
     val fmt = remember { SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()) }
 
     val entries by produceState<List<ZipTools.ZEntry>?>(null, zipPath, reload) {
@@ -73,6 +79,25 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
             val r = withContext(Dispatchers.IO) { runCatching(block) }
             busy = false; selected = emptySet(); reload++
             snack.showSnackbar(r.fold({ okMessage }, { "Failed: ${it.message}" }))
+        }
+    }
+
+    fun workMsg(block: () -> String) {
+        scope.launch {
+            busy = true
+            val r = withContext(Dispatchers.IO) { runCatching(block) }
+            busy = false; selected = emptySet(); reload++
+            snack.showSnackbar(r.fold({ it }, { "Failed: ${it.message}" }))
+        }
+    }
+
+    fun testIntegrity() {
+        scope.launch {
+            busy = true
+            val r = withContext(Dispatchers.IO) { runCatching { ZipTools.testIntegrity(zip) } }
+            busy = false
+            r.onSuccess { integrity = it }
+                .onFailure { snack.showSnackbar("Integrity test failed: ${it.message}") }
         }
     }
 
@@ -105,11 +130,38 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
                     }
                 },
                 actions = {
+                    if (selected.isEmpty()) {
+                        IconButton({ action = ZipAction.AddFiles }, enabled = !busy) {
+                            Icon(Icons.Rounded.Add, "Add files to archive")
+                        }
+                        IconButton({ testIntegrity() }, enabled = !busy) {
+                            Icon(Icons.Rounded.CheckCircle, "Test archive integrity (CRC)")
+                        }
+                        IconButton({ showArchiveInfo = true }) {
+                            Icon(Icons.Rounded.Info, "Archive info")
+                        }
+                    }
                     if (selected.isNotEmpty()) {
                         IconButton({ selected = nodes.map { it.path }.toSet() }) { Icon(Icons.Rounded.SelectAll, "Select all") }
                         IconButton({ action = ZipAction.CopyTo(selected.toList()) }) { Icon(Icons.Rounded.ContentCopy, "Copy to…") }
                         IconButton({ action = ZipAction.MoveTo(selected.toList()) }) { Icon(Icons.Rounded.DriveFileMove, "Move to…") }
                         if (selected.size == 1) IconButton({ action = ZipAction.Rename(selected.first(), nodes.firstOrNull { it.path == selected.first() }?.isDir == true) }) { Icon(Icons.Rounded.DriveFileRenameOutline, "Rename") }
+                        if (selected.size == 1 && nodes.firstOrNull { it.path == selected.first() }?.isDir == false) {
+                            IconButton({ action = ZipAction.ReplaceEntry(selected.first()) }) {
+                                Icon(Icons.Rounded.SwapHoriz, "Replace entry with a file")
+                            }
+                        }
+                        IconButton({
+                            val paths = selected.toList()
+                            workMsg {
+                                val dest = File(
+                                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                                    zip.nameWithoutExtension + "-extracted"
+                                )
+                                val n = ZipTools.extractSelected(zip, paths, dest)
+                                "Extracted $n file(s) to ${dest.path}"
+                            }
+                        }) { Icon(Icons.Rounded.Download, "Extract selected to Download") }
                         IconButton({ deleting = selected.toList() }) { Icon(Icons.Rounded.Delete, "Delete") }
                     }
                 }
@@ -177,9 +229,70 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Delete ${paths.size} item(s) from the zip?") },
-            text = { Text("They are removed from the zip file itself. This cannot be undone.") },
+            text = { Text("They are removed from the zip file itself. A backup of the current archive is kept next to it as ${zip.name}.bak.") },
             confirmButton = { TextButton({ deleting = null; work("Deleted") { ZipTools.remove(zip, paths) } }) { Text("Delete") } },
             dismissButton = { TextButton({ deleting = null }) { Text("Cancel") } }
+        )
+    }
+
+    integrity?.let { report ->
+        AlertDialog(
+            onDismissRequest = { integrity = null },
+            icon = {
+                Icon(
+                    if (report.ok) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                    null
+                )
+            },
+            title = { Text(if (report.ok) "Archive is sound" else "Archive has problems") },
+            text = {
+                Column {
+                    Text(
+                        "${report.filesChecked} file(s) read and CRC-checked " +
+                            "(${FileOps.formatSize(report.bytesChecked)} uncompressed), " +
+                            "${report.entries} entries total."
+                    )
+                    if (report.failures.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        report.failures.take(20).forEach { f ->
+                            Text("• $f", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (report.failures.size > 20) {
+                            Text("…and ${report.failures.size - 20} more", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton({ integrity = null }) { Text("OK") } }
+        )
+    }
+
+    if (showArchiveInfo) {
+        val all = entries.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showArchiveInfo = false },
+            title = { Text(zip.name) },
+            text = {
+                Column {
+                    Text("${all.size} entries • ${all.count { !it.isDir }} files • " +
+                        "${FileOps.formatSize(all.sumOf { it.size.coerceAtLeast(0) })} uncompressed • " +
+                        "${FileOps.formatSize(zip.length())} on disk")
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Add / replace / delete / rename rewrite the archive safely: the new " +
+                            "archive is written to a temp file, the original is kept as " +
+                            "${zip.name}.bak, then the temp replaces it atomically."
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Password-protected ZIP entries cannot be opened or created here: the " +
+                            "bundled commons-compress library has no ZIP password support. " +
+                            "Encrypted entries are detected by the integrity test, and edits " +
+                            "to such an archive are refused instead of corrupting it."
+                    )
+                }
+            },
+            confirmButton = { TextButton({ showArchiveInfo = false }) { Text("OK") } }
         )
     }
 
@@ -198,6 +311,30 @@ fun ZipBrowserScreen(zipPath: String, nav: NavController) {
         is ZipAction.Rename -> InputDialog("Rename inside zip", a.path.substringAfterLast('/'), { action = null }, selectBaseName = !a.isDir) { name ->
             action = null
             work("Renamed") { ZipTools.rename(zip, a.path, name) }
+        }
+        is ZipAction.AddFiles -> InAppFilePicker(
+            title = if (dir.isEmpty()) "Add files to archive root" else "Add files to $dir/",
+            multi = true,
+            onDismiss = { action = null }
+        ) { picked ->
+            action = null
+            if (picked.isNotEmpty()) workMsg {
+                val n = ZipTools.addFiles(zip, picked, dir)
+                "Added $n file(s); backup kept as ${zip.name}.bak"
+            }
+        }
+        is ZipAction.ReplaceEntry -> InAppFilePicker(
+            title = "Replace ${a.path.substringAfterLast('/')} with…",
+            multi = false,
+            onDismiss = { action = null }
+        ) { picked ->
+            action = null
+            picked.firstOrNull()?.let { source ->
+                workMsg {
+                    ZipTools.replaceEntry(zip, a.path, source)
+                    "Replaced ${a.path.substringAfterLast('/')}; backup kept as ${zip.name}.bak"
+                }
+            }
         }
         null -> {}
     }

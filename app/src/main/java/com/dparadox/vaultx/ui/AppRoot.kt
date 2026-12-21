@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
@@ -219,6 +220,16 @@ fun AppRoot() {
         composable("globalsearch") { GlobalSearchScreen(nav, main) }
         composable("recovery") { RecoveryScreen(nav) }
         composable("diagnostics") { DiagnosticsScreen(nav) }
+        composable("batch") { BatchScreen(nav) }
+        composable("certmanager") { CertManagerScreen(nav) }
+        composable("sqlite") { SqliteScreen(nav) }
+        composable("git") { GitScreen(nav) }
+        composable("advancedsearch") { AdvancedSearchScreen(nav) }
+        composable("plugins") { PluginScreen(nav) }
+        composable("workspacemode") { WorkspaceModeScreen(nav) }
+        composable("securitycenter") { SecurityCenterScreen(nav) }
+        composable("workflows") { WorkflowScreen(nav) }
+        composable("customize") { CustomizeScreen(nav) }
     }
 }
 
@@ -290,25 +301,21 @@ fun MainScaffold(nav: NavController, main: MainViewModel) {
         scope.launch { drawerState.close(); nav.navigate(route) }
     }
 
-    if (style != UiStyle.MAIN && picker == null) {
+    if (picker == null) {
         ModalNavigationDrawer(
             drawerState = drawerState,
             drawerContent = {
-                if (style == UiStyle.CYAN_PRO) {
-                    CyanDrawer(
-                        onFiles = { drawerFiles(it) },
-                        onNetwork = { main.tab = 2; scope.launch { drawerState.close() } },
-                        onSettings = { drawerRoute("settings") },
-                        onClose = { scope.launch { drawerState.close() } }
-                    )
-                } else {
-                    PurpleDrawer(
-                        subtitle = when (style) { UiStyle.DUAL_PANE -> "Dual-Pane"; UiStyle.MARIN -> "Marin"; else -> "Modern Purple Dark" },
-                        tab = tab,
-                        onFiles = { drawerFiles(it) },
-                        onSettings = { drawerRoute("settings") }
-                    )
-                }
+                HomeSidebar(
+                    subtitle = when (style) {
+                        UiStyle.DUAL_PANE -> "Dual-Pane"; UiStyle.MARIN -> "Marin"
+                        UiStyle.CYAN_PRO -> "Cyan Pro"; UiStyle.PURPLE_DARK -> "Purple Dark"
+                        else -> "File Manager · Apk Tool · MT-Manager"
+                    },
+                    tab = tab,
+                    onFiles = { drawerFiles(it) },
+                    onRoute = { drawerRoute(it) },
+                    onTab = { t -> main.tab = t; scope.launch { drawerState.close() } }
+                )
             }
         ) {
             CompositionLocalProvider(LocalOpenDrawer provides { scope.launch { drawerState.open() } }) {
@@ -364,6 +371,140 @@ private fun MainScaffoldContent(
                     onSelect = { i -> if (main.tab != i) main.tab = i }
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+private fun SidebarTitle(text: String) {
+    Spacer(Modifier.height(18.dp))
+    Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.ExtraBold)
+    Spacer(Modifier.height(6.dp))
+}
+
+@Composable
+private fun SidebarItem(icon: ImageVector, label: String, selected: Boolean = false, onClick: () -> Unit) {
+    NavigationDrawerItem(
+        label = { Text(label, maxLines = 1) },
+        icon = { Icon(icon, null) },
+        selected = selected,
+        onClick = onClick
+    )
+}
+
+/**
+ * Home sidebar (all UI styles): three titles grouping every function.
+ * File Manager = file operations and places; Apk Tool = decode, rebuild,
+ * sign, smali, DEX, manifest and resources; MT-Manager = dual-pane, hex,
+ * editor, archive, compare and APK browsing tools. Bottom navigation is
+ * unchanged; this drawer is an addition on top of it.
+ */
+@Composable
+private fun HomeSidebar(
+    subtitle: String,
+    tab: Int,
+    onFiles: (String) -> Unit,
+    onRoute: (String) -> Unit,
+    onTab: (Int) -> Unit
+) {
+    val root = android.os.Environment.getExternalStorageDirectory().path
+    val stat = remember {
+        runCatching {
+            val sf = android.os.StatFs(root)
+            sf.totalBytes to sf.availableBytes
+        }.getOrDefault(0L to 0L)
+    }
+    val used = if (stat.first > 0) ((stat.first - stat.second).toFloat() / stat.first).coerceIn(0f, 1f) else 0f
+    ModalDrawerSheet(
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.width(310.dp)
+    ) {
+        Column(
+            Modifier.fillMaxHeight().verticalScrollCompat().padding(horizontal = 16.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (LocalUiStyle.current == UiStyle.MARIN) {
+                MarinHeroImage(Modifier.fillMaxWidth().height(130.dp).clip(RoundedCornerShape(24.dp)))
+                Spacer(Modifier.height(12.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (LocalUiStyle.current == UiStyle.MARIN) MarinFace(MarinFaces.love, size = 48.dp) else VxLogoMark(size = 44.dp)
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("Vault X", style = MaterialTheme.typography.titleLarge)
+                    Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            LinearProgressIndicator(
+                progress = { used },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+            Text(
+                "Internal storage · " + FileOps.formatSize(stat.second) + " free of " + FileOps.formatSize(stat.first),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            SidebarTitle("File Manager")
+            SidebarItem(Icons.Rounded.Home, "Dashboard", tab == 0) { onFiles("dashboard") }
+            SidebarItem(Icons.Rounded.Storage, "Phone storage") { onFiles("path:" + root) }
+            SidebarItem(Icons.Rounded.Download, "Download") { onFiles("path:" + root + "/Download") }
+            SidebarItem(Icons.Rounded.Description, "Documents") { onFiles("path:" + root + "/Documents") }
+            SidebarItem(Icons.Rounded.History, "Recents") { onFiles("recents") }
+            SidebarItem(Icons.Rounded.Search, "Search files") { onFiles("search") }
+            SidebarItem(Icons.Rounded.Add, "New file / folder") { onFiles("add") }
+            SidebarItem(Icons.Rounded.Bookmark, "Saved places") { onFiles("places") }
+            SidebarItem(Icons.Rounded.Queue, "Batch processing") { onRoute("batch") }
+            SidebarItem(Icons.Rounded.Search, "Advanced search & duplicates") { onRoute("advancedsearch") }
+            SidebarItem(Icons.Rounded.DonutLarge, "Storage analyzer") { onRoute("analyzer") }
+            SidebarItem(Icons.Rounded.DeleteOutline, "Recycle bin") { onRoute("trash") }
+            SidebarItem(Icons.Rounded.PermMedia, "Media library") { onRoute("media") }
+            SidebarItem(Icons.Rounded.Workspaces, "Projects") { onRoute("projects") }
+            SidebarItem(Icons.Rounded.Search, "Global search") { onRoute("globalsearch") }
+            SidebarItem(Icons.Rounded.History, "Activity & queue") { onRoute("activity") }
+            SidebarItem(Icons.Rounded.Restore, "Recovery & backup") { onRoute("recovery") }
+            SidebarItem(Icons.Rounded.Cloud, "Cloud") { onTab(1) }
+            SidebarItem(Icons.Rounded.Share, "Share") { onTab(2) }
+
+            SidebarTitle("Apk Tool")
+            SidebarItem(Icons.Rounded.Android, "APK manager") { onRoute("apks") }
+            SidebarItem(Icons.Rounded.Handyman, "APK Operations") { onRoute("operations") }
+            SidebarItem(Icons.Rounded.Build, "Decode / rebuild / sign") { onRoute("operations") }
+            SidebarItem(Icons.Rounded.Code, "Smali & DEX workbench") { onRoute("operations") }
+            SidebarItem(Icons.Rounded.Description, "Manifest & resources") { onRoute("operations") }
+            SidebarItem(Icons.Rounded.Shield, "Signing & certificates") { onRoute("certmanager") }
+            SidebarItem(Icons.Rounded.Shield, "Security & integrity") { onRoute("securitycenter") }
+            SidebarItem(Icons.Rounded.Repeat, "Workflow automation") { onRoute("workflows") }
+
+            SidebarTitle("MT-Manager")
+            SidebarItem(Icons.Rounded.GridView, "Dual-pane workspace") { onFiles("dashboard") }
+            SidebarItem(Icons.Rounded.FolderZip, "Archive manager") { onFiles("path:" + root + "/Download") }
+            SidebarItem(Icons.Rounded.DataObject, "Hex editor") { onRoute("advancedsearch") }
+            SidebarItem(Icons.Rounded.Edit, "Text & XML editor") { onFiles("search") }
+            SidebarItem(Icons.Rounded.Compare, "File & folder compare") { onRoute("compare") }
+            SidebarItem(Icons.Rounded.Inventory, "APK contents browser") { onRoute("apks") }
+            SidebarItem(Icons.Rounded.Terminal, "Terminal / console") { onRoute("console") }
+            SidebarItem(Icons.Rounded.Storage, "SQLite explorer") { onRoute("sqlite") }
+            SidebarItem(Icons.Rounded.AccountTree, "Git projects") { onRoute("git") }
+            SidebarItem(Icons.Rounded.Extension, "Plugins & modules") { onRoute("plugins") }
+            SidebarItem(Icons.Rounded.Category, "Workspace mode") { onRoute("workspacemode") }
+            SidebarItem(Icons.Rounded.Tune, "Customize workspace") { onRoute("customize") }
+            SidebarItem(Icons.Rounded.CleaningServices, "Cache cleaner") { onRoute("cache") }
+            SidebarItem(Icons.Rounded.PictureAsPdf, "PDF tools") { onRoute("pdftools") }
+            SidebarItem(Icons.Rounded.Compress, "Media compressor") { onRoute("compress") }
+            SidebarItem(Icons.Rounded.Dns, "FTP server") { onRoute("ftp") }
+            SidebarItem(Icons.Rounded.CloudQueue, "Google Drive") { onRoute("drive") }
+            SidebarItem(Icons.Rounded.Lock, "Encrypted vault") { onRoute("vault") }
+            SidebarItem(Icons.Rounded.MonitorHeart, "Diagnostics") { onRoute("diagnostics") }
+
+            Spacer(Modifier.height(18.dp))
+            SidebarItem(Icons.Rounded.Settings, "Settings") { onRoute("settings") }
+            SidebarItem(Icons.Rounded.HelpOutline, "Help & guides") { onRoute("help") }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

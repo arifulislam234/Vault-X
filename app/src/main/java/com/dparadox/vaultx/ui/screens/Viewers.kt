@@ -166,6 +166,99 @@ fun PdfScreen(path: String, nav: NavController) {
         zoomTo(newScale, c)
     }
 
+    toolMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { toolMessage = null },
+            title = { Text(displayName) },
+            text = { Text(msg) },
+            confirmButton = { TextButton({ toolMessage = null }) { Text("OK") } }
+        )
+    }
+    pendingEncoding?.let { enc ->
+        AlertDialog(
+            onDismissRequest = { pendingEncoding = null },
+            title = { Text("Reload as $enc?") },
+            text = { Text("Unsaved changes will be lost when the file is re-read as $enc.") },
+            confirmButton = {
+                TextButton({ pendingEncoding = null; onReloadEncoding?.invoke(enc) }) {
+                    Text("Reload")
+                }
+            },
+            dismissButton = { TextButton({ pendingEncoding = null }) { Text("Cancel") } }
+        )
+    }
+    if (showXmlTree) {
+        val check = remember(text) { checkXml(text) }
+        AlertDialog(
+            onDismissRequest = { showXmlTree = false },
+            title = { Text("XML tree") },
+            text = {
+                Column {
+                    if (check.error != null) Text(
+                        "Structure error on line ${check.errorLine}: ${check.error}",
+                        color = scheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(check.nodes, key = { it.offset }) { node ->
+                            Text(
+                                "  ".repeat(node.depth) + "<" + node.tag + ">" +
+                                    (if (node.label.isNotEmpty()) "  " + node.label else "") +
+                                    "   :" + node.line,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { showXmlTree = false; jumpTo(node.offset, 0) }
+                                    .padding(vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text("Tap an element to jump to it.",
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = { TextButton({ showXmlTree = false }) { Text("Close") } }
+        )
+    }
+    if (showManifest) {
+        val hints = remember(text) { manifestHints(text) }
+        AlertDialog(
+            onDismissRequest = { showManifest = false },
+            title = { Text("Manifest hints") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    hints.forEach { h ->
+                        Text("• $h", style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(vertical = 2.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Insert at cursor:", style = MaterialTheme.typography.labelLarge)
+                    TextButton({
+                        val snippet = "<uses-permission android:name=\"android.permission.INTERNET\" />\n"
+                        applyEdit(
+                            TextFieldValue(
+                                text.replaceRange(cursor, cursor, snippet),
+                                androidx.compose.ui.text.TextRange(cursor + snippet.length)),
+                            forceUndo = true)
+                        showManifest = false
+                    }) { Text("uses-permission (INTERNET)") }
+                    TextButton({
+                        val snippet = "<activity\n    android:name=\".MainActivity\"\n" +
+                            "    android:exported=\"true\" />\n"
+                        applyEdit(
+                            TextFieldValue(
+                                text.replaceRange(cursor, cursor, snippet),
+                                androidx.compose.ui.text.TextRange(cursor + snippet.length)),
+                            forceUndo = true)
+                        showManifest = false
+                    }) { Text("activity (exported)") }
+                }
+            },
+            confirmButton = { TextButton({ showManifest = false }) { Text("Close") } }
+        )
+    }
+
+
     Column(Modifier.fillMaxSize()) {
         ViewerBar(File(path).name, nav) {
             IconButton({ zoomCentre(scale - 0.5f) }, enabled = scale > 1f) {
@@ -364,7 +457,7 @@ private fun editorLanguage(ext: String, fileName: String = ""): String {
         "c", "h" -> "C"; "cpp", "cc", "cxx", "hpp", "hxx", "hh", "c++" -> "C++"
         "rs", "rust" -> "Rust"; "go", "golang" -> "Go"
         "php" -> "PHP"; "rb", "ruby" -> "Ruby"; "sql" -> "SQL"; "gradle" -> "Gradle"
-        "lua" -> "Lua"; "dart" -> "Dart"; "swift" -> "Swift"
+        "lua" -> "Lua"; "dart" -> "Dart"; "swift" -> "Swift"; "smali" -> "Smali"
         "scala" -> "Scala"; "groovy" -> "Groovy"; "pl", "pm", "perl" -> "Perl"
         "r" -> "R"; "dockerfile" -> "Dockerfile"; "makefile" -> "Makefile"
         else -> "Text"
@@ -1257,6 +1350,112 @@ private fun scanMarkdown(text: String, from: Int, until: Int, out: MutableList<T
     }
 }
 
+
+private val SMALI_DIRECTIVES = setOf(
+    ".class", ".super", ".implements", ".source", ".field", ".method", ".end",
+    ".registers", ".locals", ".param", ".annotation", ".subannotation", ".enum",
+    ".line", ".local", ".end-local", ".restart", ".prologue", ".epilogue",
+    ".catch", ".catchall", ".packed-switch", ".sparse-switch", ".array-data"
+)
+private val SMALI_FLAGS = setOf(
+    "public", "private", "protected", "static", "final", "abstract", "synthetic",
+    "bridge", "varargs", "native", "strictfp", "transient", "volatile",
+    "interface", "annotation", "enum", "constructor", "declared-synchronized",
+    "synchronized"
+)
+private val SMALI_OPCODE_PREFIXES = listOf(
+    "invoke-", "move", "const", "return", "if-", "goto", "aget", "aput",
+    "iget", "iput", "sget", "sput", "new-", "check-cast", "instance-of",
+    "array-length", "throw", "monitor-", "cmp-long", "cmpl", "cmpg", "add-", "sub-", "mul-",
+    "div-", "rem-", "and-", "or-", "xor-", "shl-", "shr-", "ushr-", "neg-",
+    "not-", "filled-new-array", "fill-array-data", "packed-switch",
+    "sparse-switch", "nop"
+)
+
+/**
+ * Smali highlighting: directives (.class/.method/.end ...), access flags,
+ * opcodes (invoke-*, move*, const*, if-* ...), registers (v0, p1), labels
+ * (:cond_0), type descriptors (Ljava/lang/String;), strings, numbers and
+ * # comments. Single pass, same span model as the other languages.
+ */
+private fun scanSmali(text: String, from: Int, until: Int, out: MutableList<TokSpan>) {
+    var i = from
+    while (i < until) {
+        val c = text[i]
+        when {
+            c == '#' -> {
+                val e = lineEndOf(text, i, until)
+                out.addSpan(i, e, TokKind.COMMENT); i = e
+            }
+            c == '"' -> {
+                var j = i + 1
+                while (j < until && text[j] != '\n') {
+                    if (text[j] == '\\') j++
+                    else if (text[j] == '"') { j++; break }
+                    j++
+                }
+                out.addSpan(i, j.coerceAtMost(until), TokKind.STRING); i = j
+            }
+            c == ':' && i + 1 < until && (text[i + 1].isLetter() || text[i + 1] == '_') -> {
+                var j = i + 1
+                while (j < until && (text[j].isLetterOrDigit() || text[j] == '_' || text[j] == '$')) j++
+                out.addSpan(i, j, TokKind.TAG); i = j
+            }
+            c == '.' && i + 1 < until && text[i + 1].isLetter() -> {
+                var j = i + 1
+                while (j < until && (text[j].isLetterOrDigit() || text[j] == '-' || text[j] == '_')) j++
+                val word = text.substring(i, j)
+                out.addSpan(i, j, if (word in SMALI_DIRECTIVES) TokKind.KEYWORD else TokKind.TAG)
+                i = j
+            }
+            c == 'L' && i + 1 < until && (text[i + 1].isLetter() || text[i + 1] == '_') &&
+                (i == from || !(text[i - 1].isLetterOrDigit() || text[i - 1] == '_' || text[i - 1] == '$')) -> {
+                var j = i + 1
+                while (j < until && (text[j].isLetterOrDigit() || text[j] in "/_$")) j++
+                if (j < until && text[j] == ';') {
+                    out.addSpan(i, j + 1, TokKind.TYPE); i = j + 1
+                } else {
+                    out.addSpan(i, j, TokKind.TYPE); i = j
+                }
+            }
+            c.isDigit() || (c == '-' && i + 1 < until && text[i + 1].isDigit()) -> {
+                var j = if (c == '-') i + 1 else i
+                if (j + 1 < until && text[j] == '0' && (text[j + 1] == 'x' || text[j + 1] == 'X')) {
+                    j += 2
+                    while (j < until && (text[j].isDigit() || text[j].lowercaseChar() in 'a'..'f')) j++
+                } else {
+                    while (j < until && (text[j].isDigit() || text[j] == '.')) j++
+                }
+                if (j < until && text[j] in "LlFfDd") j++
+                out.addSpan(i, j, TokKind.NUMBER); i = j
+            }
+            c.isLetter() || c == '_' || c == '$' -> {
+                var j = i
+                while (j < until && (text[j].isLetterOrDigit() || text[j] == '-' ||
+                        text[j] == '_' || text[j] == '$')) j++
+                // A trailing '-' belongs to the next token (e.g. "a->b" refs).
+                while (j > i && text[j - 1] == '-') j--
+                val word = text.substring(i, j)
+                val kind = when {
+                    word.length >= 2 && (word[0] == 'v' || word[0] == 'p') &&
+                        word.drop(1).all { it.isDigit() } -> TokKind.NUMBER
+                    word in SMALI_FLAGS -> TokKind.KEYWORD
+                    SMALI_OPCODE_PREFIXES.any {
+                        word == it || word.startsWith(it + "-") || word.startsWith(it + "/") ||
+                            (it.endsWith("-") && word.startsWith(it))
+                    } -> TokKind.FUNCTION
+                    word in setOf("void", "boolean", "byte", "char", "short", "int",
+                        "long", "float", "double") -> TokKind.TYPE
+                    else -> null
+                }
+                if (kind != null) out.addSpan(i, j, kind)
+                i = j
+            }
+            else -> i++
+        }
+    }
+}
+
 private fun tokenizeRange(
     text: String, lang: String, from: Int, until: Int,
     out: MutableList<TokSpan>, depth: Int = 0
@@ -1267,6 +1466,7 @@ private fun tokenizeRange(
         "CSS" -> scanCss(text, from, until, out)
         "JSON", "YAML", "Config" -> scanData(text, lang, from, until, out)
         "Markdown" -> scanMarkdown(text, from, until, out, depth)
+        "Smali" -> scanSmali(text, from, until, out)
         else -> scanCode(text, lang, from, until, out, depth)
     }
 }
@@ -1489,6 +1689,223 @@ private fun noteRecentEditorFile(path: String) {
     while (recentEditorFiles.size > 12) recentEditorFiles.removeAt(recentEditorFiles.lastIndex)
 }
 
+
+// ---------------- XML / JSON tools (editor) ----------------
+
+private data class XmlNode(
+    val tag: String, val depth: Int, val line: Int, val offset: Int, val label: String
+)
+
+private data class XmlCheck(val error: String?, val errorLine: Int, val nodes: List<XmlNode>)
+
+/**
+ * Lightweight XML structure check + outline. Verifies tag nesting (the error
+ * names the line), and lists every element with its depth for the tree view.
+ * It is not a full XML parser: entities, DTDs and attribute syntax are not
+ * validated. Tag text itself is never rewritten by the checker.
+ */
+private fun checkXml(text: String): XmlCheck {
+    val nodes = ArrayList<XmlNode>()
+    val stack = ArrayList<Pair<String, Int>>()
+    var i = 0
+    var line = 1
+    fun advance(to: Int) {
+        while (i < to && i < text.length) { if (text[i] == '\n') line++; i++ }
+    }
+    while (i < text.length) {
+        val lt = text.indexOf('<', i)
+        if (lt < 0) break
+        advance(lt)
+        val tagLine = line
+        when {
+            text.startsWith("<!--", i) -> {
+                val end = text.indexOf("-->", i + 4)
+                if (end < 0) return XmlCheck("Unclosed comment", tagLine, nodes)
+                advance(end + 3)
+            }
+            text.startsWith("<![CDATA[", i) -> {
+                val end = text.indexOf("]]>", i + 9)
+                if (end < 0) return XmlCheck("Unclosed CDATA section", tagLine, nodes)
+                advance(end + 3)
+            }
+            text.startsWith("<?", i) -> {
+                val end = text.indexOf("?>", i + 2)
+                if (end < 0) return XmlCheck("Unclosed processing instruction", tagLine, nodes)
+                advance(end + 2)
+            }
+            text.startsWith("<!", i) -> {
+                val end = text.indexOf('>', i + 2)
+                if (end < 0) return XmlCheck("Unclosed declaration", tagLine, nodes)
+                advance(end + 1)
+            }
+            text.startsWith("</", i) -> {
+                val end = text.indexOf('>', i + 2)
+                if (end < 0) return XmlCheck("Unclosed closing tag", tagLine, nodes)
+                val name = text.substring(i + 2, end).trim()
+                if (stack.isEmpty() || stack.last().first != name) {
+                    val open = stack.lastOrNull()
+                    return XmlCheck(
+                        if (open == null) "Closing </$name> has no opening tag"
+                        else "Closing </$name> does not match <${open.first}> opened on line ${open.second}",
+                        tagLine, nodes
+                    )
+                }
+                stack.removeAt(stack.lastIndex)
+                advance(end + 1)
+            }
+            else -> {
+                // Opening or self-closing tag: find '>' outside quotes.
+                var j = i + 1
+                var quote = ' '
+                while (j < text.length) {
+                    val ch = text[j]
+                    if (quote != ' ') { if (ch == quote) quote = ' ' }
+                    else if (ch == '"' || ch == '\'') quote = ch
+                    else if (ch == '>') break
+                    j++
+                }
+                if (j >= text.length) return XmlCheck("Unclosed tag", tagLine, nodes)
+                val inside = text.substring(i + 1, j)
+                val selfClosing = inside.trimEnd().endsWith("/")
+                val name = inside.trim().takeWhile { !it.isWhitespace() && it != '/' }
+                if (name.isEmpty()) return XmlCheck("Empty tag name", tagLine, nodes)
+                val label = Regex("(?:android:name|name)\\s*=\\s*\"([^\"]*)\"")
+                    .find(inside)?.groupValues?.get(1).orEmpty()
+                if (nodes.size < 5000) nodes += XmlNode(name, stack.size, tagLine, i, label)
+                if (!selfClosing) stack += name to tagLine
+                advance(j + 1)
+            }
+        }
+    }
+    if (stack.isNotEmpty()) {
+        val open = stack.last()
+        return XmlCheck("<${open.first}> opened on line ${open.second} is never closed", open.second, nodes)
+    }
+    if (nodes.isEmpty()) return XmlCheck("No XML elements found", 1, nodes)
+    return XmlCheck(null, -1, nodes)
+}
+
+/**
+ * Re-indents XML by element depth. Original tag text (attributes included)
+ * is kept verbatim; only whitespace between tags changes. Returns null when
+ * the structure check fails, so a broken file is never "formatted" blindly.
+ */
+private fun formatXml(text: String): String? {
+    if (checkXml(text).error != null) return null
+    val out = StringBuilder(text.length + 256)
+    var depth = 0
+    var i = 0
+    fun emit(indent: Int, chunk: String) {
+        if (chunk.isBlank()) return
+        if (out.isNotEmpty()) out.append('\n')
+        repeat(indent.coerceAtLeast(0)) { out.append("    ") }
+        out.append(chunk.trim())
+    }
+    while (i < text.length) {
+        val lt = text.indexOf('<', i)
+        if (lt < 0) { emit(depth, text.substring(i)); break }
+        if (lt > i) emit(depth, text.substring(i, lt))
+        val end = when {
+            text.startsWith("<!--", lt) -> text.indexOf("-->", lt + 4).let { if (it < 0) text.length else it + 3 }
+            text.startsWith("<![CDATA[", lt) -> text.indexOf("]]>", lt + 9).let { if (it < 0) text.length else it + 3 }
+            text.startsWith("<?", lt) -> text.indexOf("?>", lt + 2).let { if (it < 0) text.length else it + 2 }
+            else -> {
+                var j = lt + 1
+                var quote = ' '
+                while (j < text.length) {
+                    val ch = text[j]
+                    if (quote != ' ') { if (ch == quote) quote = ' ' }
+                    else if (ch == '"' || ch == '\'') quote = ch
+                    else if (ch == '>') break
+                    j++
+                }
+                minOf(j + 1, text.length)
+            }
+        }
+        val tag = text.substring(lt, end)
+        when {
+            tag.startsWith("</") -> { depth--; emit(depth, tag) }
+            tag.startsWith("<?") || tag.startsWith("<!") -> emit(depth, tag)
+            tag.trimEnd().endsWith("/>") -> emit(depth, tag)
+            else -> { emit(depth, tag); depth++ }
+        }
+        i = end
+    }
+    return out.toString() + "\n"
+}
+
+/** Pretty-prints JSON with 2-space indent; null + message via [jsonError]. */
+private fun formatJson(text: String): String? = runCatching {
+    val t = text.trim()
+    when {
+        t.startsWith("{") -> org.json.JSONObject(t).toString(2)
+        t.startsWith("[") -> org.json.JSONArray(t).toString(2)
+        else -> null
+    }
+}.getOrNull()
+
+/** Validation message for JSON, with line number when the parser reports a position. */
+private fun jsonError(text: String): String? {
+    val t = text.trim()
+    if (t.isEmpty()) return "Empty file"
+    return try {
+        when {
+            t.startsWith("{") -> org.json.JSONObject(t)
+            t.startsWith("[") -> org.json.JSONArray(t)
+            else -> return "JSON must start with { or ["
+        }
+        null
+    } catch (e: Exception) {
+        val msg = e.message ?: "Invalid JSON"
+        val at = Regex("""at character (\d+)""").find(msg)?.groupValues?.get(1)?.toIntOrNull()
+        if (at != null) {
+            val line = text.take(at.coerceIn(0, text.length)).count { it == '\n' } + 1
+            "$msg (line $line)"
+        } else msg
+    }
+}
+
+/** Basic AndroidManifest sanity hints. Advice only; nothing is auto-changed. */
+private fun manifestHints(text: String): List<String> {
+    val hints = ArrayList<String>()
+    val check = checkXml(text)
+    if (check.error != null) hints += "XML structure: ${check.error} (line ${check.errorLine})"
+    if (!text.contains("<manifest")) hints += "No <manifest> root element found."
+    if (!text.contains("xmlns:android")) {
+        hints += "Missing xmlns:android declaration; android: attributes will not resolve."
+    }
+    if (!text.contains("<application")) hints += "No <application> element found."
+    if (text.contains("<application") && !text.contains("android:label")) {
+        hints += "No android:label found; the app name may fall back to the package name."
+    }
+    val perms = Regex("<uses-permission[^>]*android:name\\s*=\\s*\"([^\"]*)\"")
+        .findAll(text).map { it.groupValues[1] }.toList()
+    hints += "${perms.size} uses-permission entr${if (perms.size == 1) "y" else "ies"}" +
+        if (perms.isNotEmpty()) ": " + perms.joinToString(", ") { it.substringAfterLast('.') } else "."
+    // Components with an intent-filter need android:exported on Android 12+.
+    val compRe = Regex("""<(activity|service|receiver)\b[^>]*>""")
+    var missingExported = 0
+    for (m in compRe.findAll(text)) {
+        val after = text.substring(m.range.last + 1).take(2000)
+        val closeIdx = after.indexOf("</" + m.groupValues[1] + ">")
+        val body = if (closeIdx >= 0) after.substring(0, closeIdx) else after
+        if (body.contains("<intent-filter") && !m.value.contains("android:exported")) {
+            missingExported++
+        }
+    }
+    if (missingExported > 0) {
+        hints += "$missingExported component(s) have an <intent-filter> but no android:exported " +
+            "(required when targeting Android 12 or newer)."
+    }
+    if (text.contains("android:debuggable=\"true\"")) {
+        hints += "android:debuggable=\"true\" is set; remove it for a release build."
+    }
+    if (text.contains("android:allowBackup=\"true\"")) {
+        hints += "android:allowBackup=\"true\": app data can be backed up via adb."
+    }
+    return hints
+}
+
 /**
  * Per-tab editor state. Held by the tab host (keyed by path) so switching
  * tabs preserves text, dirty flag, undo/redo, scroll, find and fold state
@@ -1511,6 +1928,8 @@ private class EditorSession {
     val fontSizeState = mutableIntStateOf(13)
     val lastPushState = mutableLongStateOf(0L)
     val foldModeState = mutableStateOf(false)
+    val encodingState = mutableStateOf("UTF-8")
+    val backupState = mutableStateOf(true)
     val undoStack = mutableStateListOf<TextFieldValue>()
     val redoStack = mutableStateListOf<TextFieldValue>()
     val foldedStarts = mutableStateListOf<Int>() // 0-based start lines
@@ -1561,6 +1980,20 @@ private fun computeFoldRanges(text: String, lang: String): Map<Int, Int> {
     return ranges
 }
 
+/** Writes [text] to [file] in [encodingName]; keeps a .bak copy first when asked. */
+private fun writeEditorFile(file: File, text: String, encodingName: String, backup: Boolean) {
+    if (backup && file.isFile) {
+        var bak = File(file.parentFile, file.name + ".bak")
+        if (bak.exists()) {
+            bak = File(file.parentFile, file.name + "." + System.currentTimeMillis() + ".bak")
+        }
+        file.copyTo(bak, overwrite = false)
+    }
+    val charset = runCatching { java.nio.charset.Charset.forName(encodingName) }
+        .getOrDefault(Charsets.UTF_8)
+    file.writeBytes(text.toByteArray(charset))
+}
+
 /**
  * In-app editor (file path from VaultX's own browser), tabbed: up to
  * [EDITOR_MAX_TABS] files, each with its own [EditorSession] (text, dirty,
@@ -1579,6 +2012,7 @@ fun EditorScreen(path: String, nav: NavController) {
     var showRecent by remember { mutableStateOf(false) }
     var closeRequest by remember { mutableStateOf<String?>(null) }
     var confirmExitAll by remember { mutableStateOf(false) }
+    var reloadTick by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
 
     fun sessionFor(p: String) = sessions.getOrPut(p) { EditorSession() }
@@ -1608,7 +2042,12 @@ fun EditorScreen(path: String, nav: NavController) {
         val snapshot = session.valueState.value.text
         busy = true
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { File(p).writeText(snapshot) } }
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    writeEditorFile(File(p), snapshot,
+                        session.encodingState.value, session.backupState.value)
+                }
+            }
                 .onSuccess {
                     session.savedTextState.value = snapshot
                     Toast.makeText(ctx, "Saved ${File(p).name}", Toast.LENGTH_SHORT).show()
@@ -1724,7 +2163,10 @@ fun EditorScreen(path: String, nav: NavController) {
                             val session = sessions[p] ?: continue
                             val snapshot = session.valueState.value.text
                             runCatching {
-                                withContext(Dispatchers.IO) { File(p).writeText(snapshot) }
+                                withContext(Dispatchers.IO) {
+                                    writeEditorFile(File(p), snapshot,
+                                        session.encodingState.value, session.backupState.value)
+                                }
                             }.onSuccess { session.savedTextState.value = snapshot }
                                 .onFailure { failed = true }
                         }
@@ -1799,7 +2241,7 @@ fun EditorScreen(path: String, nav: NavController) {
         // weight(1f): the editor is fillMaxSize, so without this it would
         // claim the full height and push its status strip off-screen.
         Box(Modifier.weight(1f)) {
-        key(activePath) {
+        key(activePath, reloadTick) {
             EditorScreenInternal(
                 displayName = file.name,
                 ext = file.extension,
@@ -1810,15 +2252,34 @@ fun EditorScreen(path: String, nav: NavController) {
                     withContext(Dispatchers.IO) {
                         when {
                             file.length() > EDITOR_MAX_BYTES -> EditorLoad.TooBig
-                            else -> runCatching { EditorLoad.Ok(file.readText()) }
-                                .getOrElse {
-                                    EditorLoad.Failed(it.message ?: "Cannot read this file")
-                                }
+                            else -> runCatching {
+                                val charset = runCatching {
+                                    java.nio.charset.Charset.forName(
+                                        sessionFor(activePath).encodingState.value)
+                                }.getOrDefault(Charsets.UTF_8)
+                                EditorLoad.Ok(
+                                    String(file.readBytes(), charset).removePrefix("\uFEFF"))
+                            }.getOrElse {
+                                EditorLoad.Failed(it.message ?: "Cannot read this file")
+                            }
                         }
                     }
                 },
                 save = { text ->
-                    withContext(Dispatchers.IO) { file.writeText(text); "Saved" }
+                    withContext(Dispatchers.IO) {
+                        val ses = sessionFor(activePath)
+                        writeEditorFile(file, text, ses.encodingState.value, ses.backupState.value)
+                        "Saved" + if (ses.backupState.value) " (backup .bak kept)" else ""
+                    }
+                },
+                fileBacked = true,
+                onReloadEncoding = { enc ->
+                    val ses = sessionFor(activePath)
+                    ses.encodingState.value = enc
+                    ses.loadedState.value = false
+                    ses.tooBigState.value = false
+                    ses.loadErrorState.value = null
+                    reloadTick++
                 },
                 onExit = { requestExit() }
             )
@@ -1967,7 +2428,9 @@ private fun EditorScreenInternal(
     onExit: () -> Unit,
     session: EditorSession? = null,
     handleBack: Boolean = true,
-    onOpenFile: (() -> Unit)? = null
+    onOpenFile: (() -> Unit)? = null,
+    fileBacked: Boolean = false,
+    onReloadEncoding: ((String) -> Unit)? = null
 ) {
     val ctx = LocalContext.current
     // Tabbed mode passes a host-held session so state survives tab switches;
@@ -1989,6 +2452,12 @@ private fun EditorScreenInternal(
     var indentGuides by ses.indentGuidesState
     var fontSize by ses.fontSizeState
     var foldMode by ses.foldModeState
+    var encoding by ses.encodingState
+    var backupOnSave by ses.backupState
+    var toolMessage by remember { mutableStateOf<String?>(null) }
+    var showXmlTree by remember { mutableStateOf(false) }
+    var showManifest by remember { mutableStateOf(false) }
+    var pendingEncoding by remember { mutableStateOf<String?>(null) }
     val foldedStarts = ses.foldedStarts
     var menu by remember { mutableStateOf(false) }
     var gotoLine by remember { mutableStateOf<String?>(null) }
@@ -2308,6 +2777,78 @@ private fun EditorScreenInternal(
                     DropdownMenuItem(text = { Text("Unfold all") },
                         enabled = foldedStarts.isNotEmpty(),
                         onClick = { foldedStarts.clear(); menu = false })
+                    val langNow = editorLanguage(ext, displayName)
+                    if (langNow == "XML" || langNow == "JSON" || langNow == "HTML") {
+                        DropdownMenuItem(text = { Text("Format $langNow") },
+                            onClick = {
+                                menu = false
+                                val formatted = if (langNow == "JSON") formatJson(text)
+                                    else formatXml(text)
+                                if (formatted == null) {
+                                    toolMessage = if (langNow == "JSON")
+                                        "Cannot format: " + (jsonError(text) ?: "invalid JSON")
+                                    else {
+                                        val c = checkXml(text)
+                                        "Cannot format: ${c.error} (line ${c.errorLine})"
+                                    }
+                                } else if (formatted == text) {
+                                    toolMessage = "Already formatted."
+                                } else {
+                                    applyEdit(
+                                        TextFieldValue(formatted,
+                                            androidx.compose.ui.text.TextRange(
+                                                cursor.coerceAtMost(formatted.length))),
+                                        forceUndo = true)
+                                    toolMessage = "Formatted. Undo restores the previous text."
+                                }
+                            })
+                        DropdownMenuItem(text = { Text("Validate $langNow") },
+                            onClick = {
+                                menu = false
+                                if (langNow == "JSON") {
+                                    val err = jsonError(text)
+                                    toolMessage = err?.let { "Invalid JSON: $it" }
+                                        ?: "Valid JSON."
+                                } else {
+                                    val c = checkXml(text)
+                                    if (c.error == null) {
+                                        toolMessage = "XML structure OK: ${c.nodes.size} elements, " +
+                                            "all tags closed. (Attribute syntax and entities " +
+                                            "are not checked.)"
+                                    } else {
+                                        toolMessage = "XML error on line ${c.errorLine}: ${c.error}"
+                                        val off = lineStarts.getOrElse(c.errorLine - 1) { 0 }
+                                        jumpTo(off, 0)
+                                    }
+                                }
+                            })
+                    }
+                    if (langNow == "XML" || langNow == "HTML") {
+                        DropdownMenuItem(text = { Text("XML tree…") },
+                            onClick = { menu = false; showXmlTree = true })
+                    }
+                    if (displayName == "AndroidManifest.xml") {
+                        DropdownMenuItem(text = { Text("Manifest hints…") },
+                            onClick = { menu = false; showManifest = true })
+                    }
+                    if (fileBacked) {
+                        DropdownMenuItem(
+                            text = { Text(if (backupOnSave) "Backup (.bak) on save: On"
+                                else "Backup (.bak) on save: Off") },
+                            onClick = { backupOnSave = !backupOnSave; menu = false })
+                        listOf("UTF-8", "UTF-16", "ISO-8859-1").forEach { enc ->
+                            DropdownMenuItem(
+                                text = { Text((if (encoding == enc) "✓ " else "") +
+                                    "Encoding: $enc" + if (encoding == enc) "" else " (reload)") },
+                                onClick = {
+                                    menu = false
+                                    if (encoding != enc) {
+                                        if (dirty) pendingEncoding = enc
+                                        else onReloadEncoding?.invoke(enc)
+                                    }
+                                })
+                        }
+                    }
                     DropdownMenuItem(text = { Text("Font size: $fontSize  (+)") },
                         onClick = { fontSize = (fontSize + 1).coerceAtMost(20) })
                     DropdownMenuItem(text = { Text("Font size: $fontSize  (−)") },
@@ -2603,6 +3144,8 @@ private fun EditorScreenInternal(
                         Text(
                             "Ln $curLine, Col $curCol   •   $totalLines lines   •   ${text.length} chars   •   " +
                                 editorLanguage(ext, displayName) +
+                                (if (fileBacked) "   •   $encoding" +
+                                    (if (backupOnSave) "   •   .bak on save" else "") else "") +
                                 (if (value.selection.length > 0) "   •   sel ${value.selection.length}" else "") +
                                 when {
                                     highlight && text.length > 200_000 -> "   •   highlight off (large file)"

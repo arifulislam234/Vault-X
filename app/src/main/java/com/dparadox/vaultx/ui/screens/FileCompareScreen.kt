@@ -2,6 +2,7 @@
 
 package com.dparadox.vaultx.ui.screens
 
+import android.os.Environment
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +27,8 @@ import java.security.MessageDigest
 private const val COMPARE_TEXT_CAP = 2 * 1024 * 1024
 private const val COMPARE_LCS_LINES = 2000
 private const val COMPARE_DIFF_CAP = 2000
+private const val FOLDER_ENTRY_CAP = 20_000
+private const val FOLDER_HASH_CAP = 64L * 1024 * 1024
 
 private data class CompareResult(
     val sizeA: Long,
@@ -57,16 +60,51 @@ fun FileCompareScreen(nav: NavController) {
     var picking by remember { mutableStateOf<Int?>(null) } // 0 = A, 1 = B
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<CompareResult?>(null) }
+    var folderMode by remember { mutableStateOf(false) }
+    var folderResult by remember { mutableStateOf<FolderCompareResult?>(null) }
+    var pickingFolder by remember { mutableStateOf<Int?>(null) }
 
     fun compare() {
         val a = fileA; val b = fileB
         if (a == null || b == null) return
         scope.launch {
             busy = true
-            val r = withContext(Dispatchers.IO) { runCatching { compareFiles(a, b) } }
+            val r = withContext(Dispatchers.IO) {
+                runCatching { if (folderMode) compareFolders(a, b) else compareFiles(a, b) }
+            }
             busy = false
-            r.onSuccess { result = it }
-                .onFailure { snack.showSnackbar("Compare failed: ${it.message}") }
+            r.onSuccess {
+                if (it is FolderCompareResult) { folderResult = it; result = null }
+                else { result = it as CompareResult; folderResult = null }
+            }.onFailure { snack.showSnackbar("Compare failed: ${it.message}") }
+        }
+    }
+
+    fun exportReport() {
+        val text = when {
+            folderResult != null -> folderReportText(fileA, fileB, folderResult!!)
+            result != null -> fileReportText(fileA, fileB, result!!)
+            else -> return
+        }
+        scope.launch {
+            val r = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_DOWNLOADS)
+                    dir.mkdirs()
+                    val stamp = java.text.SimpleDateFormat(
+                        "yyyyMMdd-HHmmss", java.util.Locale.US).format(java.util.Date())
+                    var out = File(dir, "vaultx-compare-$stamp.txt")
+                    var n = 1
+                    while (out.exists()) {
+                        out = File(dir, "vaultx-compare-$stamp-$n.txt"); n++
+                    }
+                    out.writeText(text)
+                    out
+                }
+            }
+            r.onSuccess { snack.showSnackbar("Report saved to ${it.path}") }
+                .onFailure { snack.showSnackbar("Export failed: ${it.message}") }
         }
     }
 
@@ -74,7 +112,7 @@ fun FileCompareScreen(nav: NavController) {
         snackbarHost = { SnackbarHost(snack, Modifier.navigationBarsPadding().padding(12.dp)) },
         topBar = {
             TopAppBar(
-                title = { Text("Compare files") },
+                title = { Text(if (folderMode) "Compare folders" else "Compare files") },
                 navigationIcon = {
                     IconButton({ nav.popBackStack() }) { Icon(Icons.Rounded.ArrowBack, "Back") }
                 }
@@ -82,9 +120,24 @@ fun FileCompareScreen(nav: NavController) {
         }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
-            CompareSlot("File A", fileA) { picking = 0 }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!folderMode, {
+                    folderMode = false; fileA = null; fileB = null
+                    result = null; folderResult = null
+                }, { Text("Files") })
+                FilterChip(folderMode, {
+                    folderMode = true; fileA = null; fileB = null
+                    result = null; folderResult = null
+                }, { Text("Folders (recursive)") })
+            }
             Spacer(Modifier.height(8.dp))
-            CompareSlot("File B", fileB) { picking = 1 }
+            CompareSlot(if (folderMode) "Folder A" else "File A", fileA, folderMode) {
+                if (folderMode) pickingFolder = 0 else picking = 0
+            }
+            Spacer(Modifier.height(8.dp))
+            CompareSlot(if (folderMode) "Folder B" else "File B", fileB, folderMode) {
+                if (folderMode) pickingFolder = 1 else picking = 1
+            }
             Spacer(Modifier.height(12.dp))
             Button(
                 { compare() },
@@ -92,6 +145,68 @@ fun FileCompareScreen(nav: NavController) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text(if (busy) "Comparing…" else "Compare") }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            if (result != null || folderResult != null) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton({ exportReport() }, enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Download, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export report to Download (.txt)")
+                }
+            }
+            folderResult?.let { r ->
+                Spacer(Modifier.height(12.dp))
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            if (r.added.isEmpty() && r.removed.isEmpty() && r.modified.isEmpty())
+                                "Folders match" else "Folders differ",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (r.added.isEmpty() && r.removed.isEmpty() &&
+                                r.modified.isEmpty()) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "${r.common} common file(s) • ${r.added.size} only in B (added) • " +
+                                "${r.removed.size} only in A (removed) • " +
+                                "${r.modified.size} modified • ${r.unhashed} same-size not hashed " +
+                                "(over ${FOLDER_HASH_CAP / (1024 * 1024)} MB)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        r.note?.let {
+                            Text(it, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+                val rows = remember(r) {
+                    r.added.map { "+ $it" } + r.removed.map { "- $it" } +
+                        r.modified.map { "~ $it" }
+                }
+                if (rows.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Differences (+ only B / − only A / ~ modified)" +
+                            if (rows.size > COMPARE_DIFF_CAP)
+                                " — showing first $COMPARE_DIFF_CAP of ${rows.size}" else "",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    LazyColumn(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
+                        items(rows.take(COMPARE_DIFF_CAP)) { line ->
+                            Text(
+                                line,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when {
+                                    line.startsWith("- ") -> MaterialTheme.colorScheme.error
+                                    line.startsWith("+ ") -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.tertiary
+                                }
+                            )
+                        }
+                    }
+                }
+            }
 
             result?.let { r ->
                 Spacer(Modifier.height(12.dp))
@@ -119,6 +234,13 @@ fun FileCompareScreen(nav: NavController) {
                                     )
                                     Text(
                                         "${r.differingBytes} differing byte(s) in the first ${r.comparedBytes} compared bytes",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    if (r.comparedBytes > 0) Text(
+                                        "Binary similarity of compared part: " +
+                                            String.format(java.util.Locale.US, "%.2f%%",
+                                                100.0 * (r.comparedBytes - r.differingBytes) /
+                                                    r.comparedBytes),
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
@@ -153,6 +275,14 @@ fun FileCompareScreen(nav: NavController) {
         }
     }
 
+    pickingFolder?.let { slot ->
+        val root = Environment.getExternalStorageDirectory()
+        FolderPickerDialog(fileA?.parentFile ?: root, root, { pickingFolder = null }) { dir ->
+            if (slot == 0) fileA = dir else fileB = dir
+            folderResult = null
+            pickingFolder = null
+        }
+    }
     picking?.let { slot ->
         InAppFilePicker(
             title = if (slot == 0) "Pick file A" else "Pick file B",
@@ -169,18 +299,18 @@ fun FileCompareScreen(nav: NavController) {
 }
 
 @Composable
-private fun CompareSlot(label: String, file: File?, onPick: () -> Unit) {
+private fun CompareSlot(label: String, file: File?, isFolder: Boolean = false, onPick: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Rounded.InsertDriveFile, null)
+            Icon(if (isFolder) Icons.Rounded.Folder else Icons.Rounded.InsertDriveFile, null)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelMedium)
                 Text(
-                    file?.name ?: "No file picked",
+                    file?.name ?: if (isFolder) "No folder picked" else "No file picked",
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
@@ -310,4 +440,112 @@ private fun diffLines(a: List<String>, b: List<String>): List<String> {
     while (i < a.size) { out += "- ${a[i]}"; i++ }
     while (j < b.size) { out += "+ ${b[j]}"; j++ }
     return out
+}
+
+
+private data class FolderCompareResult(
+    /** Relative paths only in B. */
+    val added: List<String>,
+    /** Relative paths only in A. */
+    val removed: List<String>,
+    /** Relative paths in both whose size or SHA-256 differs. */
+    val modified: List<String>,
+    val common: Int,
+    /** Same-size files too large to hash; counted as common, listed in note. */
+    val unhashed: Int,
+    val note: String?
+)
+
+/**
+ * Recursive folder comparison by relative path. A file counts as modified
+ * when its size differs, or (same size, up to the hash cap) its SHA-256
+ * differs. Entry and hash caps keep this safe on a 4 GB phone; anything the
+ * caps skip is said in the note, never silently treated as identical.
+ */
+private fun compareFolders(a: File, b: File): FolderCompareResult {
+    require(a.isDirectory) { "Folder A is not a folder" }
+    require(b.isDirectory) { "Folder B is not a folder" }
+    fun scan(root: File): Map<String, File> {
+        val map = LinkedHashMap<String, File>()
+        root.walkTopDown().forEach { f ->
+            if (f.isFile && map.size < FOLDER_ENTRY_CAP) {
+                map[f.relativeTo(root).path] = f
+            }
+        }
+        return map
+    }
+    val mapA = scan(a)
+    val mapB = scan(b)
+    val added = (mapB.keys - mapA.keys).sorted()
+    val removed = (mapA.keys - mapB.keys).sorted()
+    val modified = ArrayList<String>()
+    var common = 0
+    var unhashed = 0
+    for (rel in mapA.keys.intersect(mapB.keys).sorted()) {
+        val fa = mapA.getValue(rel)
+        val fb = mapB.getValue(rel)
+        when {
+            fa.length() != fb.length() -> modified += rel
+            fa.length() > FOLDER_HASH_CAP -> { unhashed++; common++ }
+            sha256(fa) != sha256(fb) -> modified += rel
+            else -> common++
+        }
+    }
+    val notes = ArrayList<String>()
+    if (mapA.size >= FOLDER_ENTRY_CAP || mapB.size >= FOLDER_ENTRY_CAP) {
+        notes += "Entry cap ($FOLDER_ENTRY_CAP files per folder) reached; " +
+            "files past the cap were not compared."
+    }
+    if (unhashed > 0) {
+        notes += "$unhashed same-size file(s) over ${FOLDER_HASH_CAP / (1024 * 1024)} MB " +
+            "were not hashed, so content differences there would not be seen."
+    }
+    return FolderCompareResult(
+        added, removed, modified, common, unhashed,
+        notes.joinToString(" ").ifEmpty { null }
+    )
+}
+
+private fun fileReportText(a: File?, b: File?, r: CompareResult): String = buildString {
+    appendLine("Vault X file comparison")
+    appendLine("A: ${a?.path}")
+    appendLine("B: ${b?.path}")
+    appendLine(if (r.identical) "Result: identical" else "Result: differ")
+    appendLine("Size A: ${r.sizeA} bytes")
+    appendLine("Size B: ${r.sizeB} bytes")
+    appendLine("SHA-256 A: ${r.shaA}")
+    appendLine("SHA-256 B: ${r.shaB}")
+    if (!r.identical) {
+        appendLine(
+            if (r.firstDiff >= 0) "First difference at offset ${r.firstDiff}"
+            else "Common part identical; one file is longer"
+        )
+        appendLine("${r.differingBytes} differing byte(s) in ${r.comparedBytes} compared bytes")
+    }
+    r.note?.let { appendLine(it) }
+    r.lineDiff?.let { diff ->
+        appendLine()
+        appendLine("Line diff (- A / + B):")
+        diff.take(10000).forEach { appendLine(it) }
+        if (diff.size > 10000) appendLine("... (${diff.size - 10000} more lines not exported)")
+    }
+}
+
+private fun folderReportText(a: File?, b: File?, r: FolderCompareResult): String = buildString {
+    appendLine("Vault X folder comparison (recursive)")
+    appendLine("A: ${a?.path}")
+    appendLine("B: ${b?.path}")
+    appendLine("${r.common} common, ${r.added.size} only in B, " +
+        "${r.removed.size} only in A, ${r.modified.size} modified, " +
+        "${r.unhashed} same-size not hashed")
+    r.note?.let { appendLine(it) }
+    appendLine()
+    appendLine("Only in B (added):")
+    r.added.forEach { appendLine("+ $it") }
+    appendLine()
+    appendLine("Only in A (removed):")
+    r.removed.forEach { appendLine("- $it") }
+    appendLine()
+    appendLine("Modified (size or SHA-256 differs):")
+    r.modified.forEach { appendLine("~ $it") }
 }

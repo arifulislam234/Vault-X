@@ -90,9 +90,19 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
                 ToolTile(Icons.Rounded.PermMedia, VxColor.CatAudio, "Media library", "Videos, music, photos", Modifier.weight(1f)) { nav.navigate("media") }
             }
 
+            VxCard(padding = VxSpace.xs) {
+                VxListRow(Icons.Rounded.Queue, "Batch processing", "Rename, copy, extract, analyze", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("batch") })
+                VxListRow(Icons.Rounded.Search, "Advanced search", "Content, duplicates, archives", tint = VxColor.CatDocs.second, onClick = { nav.navigate("advancedsearch") })
+            }
+
             VxSectionLabel("Code Tools")
             VxCard(padding = VxSpace.xs) {
-                VxListRow(Icons.Rounded.Terminal, "Share console", "Live server logs", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("console") })
+                VxListRow(Icons.Rounded.Terminal, "Terminal / console", "Commands, history, server logs", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("console") })
+            }
+
+            VxCard(padding = VxSpace.xs) {
+                VxListRow(Icons.Rounded.Storage, "SQLite explorer", "Tables, read-only queries, CSV", tint = VxColor.CatDocs.second, onClick = { nav.navigate("sqlite") })
+                VxListRow(Icons.Rounded.AccountTree, "Git projects", "Status, history, changes", tint = VxColor.CatFolders.second, onClick = { nav.navigate("git") })
             }
 
             VxSectionLabel("Archive & Media")
@@ -126,6 +136,11 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
                 )
             }
 
+            VxCard(padding = VxSpace.xs) {
+                VxListRow(Icons.Rounded.Shield, "Security & integrity", "Hashes, certificates, baselines", tint = VxColor.CatFolders.second, onClick = { nav.navigate("securitycenter") })
+                VxListRow(Icons.Rounded.Lock, "Signing & certificates", "Keystore and APK fingerprints", tint = VxColor.CatImages.second, onClick = { nav.navigate("certmanager") })
+            }
+
             VxSectionLabel("Appearance")
             VxCard {
                 Text("Theme", style = MaterialTheme.typography.titleSmall)
@@ -146,6 +161,13 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
                 VxListRow(Icons.Rounded.History, "Activity & queue", "Status, failures, cancel, retry", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("activity") })
                 VxListRow(Icons.Rounded.Restore, "Recovery & backup", "Interrupted operations", tint = VxColor.CatFolders.second, onClick = { nav.navigate("recovery") })
                 VxListRow(Icons.Rounded.MonitorHeart, "Diagnostics", "Permissions, storage, memory", tint = VxColor.CatImages.second, onClick = { nav.navigate("diagnostics") })
+            }
+
+            VxCard(padding = VxSpace.xs) {
+                VxListRow(Icons.Rounded.Extension, "Plugins & modules", "Built-in modules, permissions", tint = VxColor.CatApks.second, onClick = { nav.navigate("plugins") })
+                VxListRow(Icons.Rounded.Category, "Workspace mode", "Beginner, Advanced, Developer", tint = VxColor.CatFolders.second, onClick = { nav.navigate("workspacemode") })
+                VxListRow(Icons.Rounded.Repeat, "Workflow automation", "Saved steps, run with confirm", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("workflows") })
+                VxListRow(Icons.Rounded.Tune, "Customize workspace", "Favorites, shortcuts, editor", tint = VxColor.CatDocs.second, onClick = { nav.navigate("customize") })
             }
 
             VxSectionLabel("More")

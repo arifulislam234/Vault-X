@@ -1,19 +1,62 @@
 package com.dparadox.vaultx.data.files
 
+import org.apache.commons.compress.archivers.zip.ZipArchiveInputStream
 import java.io.File
+import java.io.FileInputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
-/** Read/modify ZIP archives without extracting everything. Paths inside a zip use "/" and folders end with "/". */
+/**
+ * Read/modify ZIP archives without extracting everything. Paths inside a zip
+ * use "/" and folders end with "/".
+ *
+ * Every rewrite (add / replace / delete / rename) is done by writing a new
+ * archive to a temp file in the same folder, copying the original to a
+ * ".bak" backup next to it, then atomically moving the temp over the
+ * original. The original is never touched until the new archive is complete.
+ *
+ * Password archives: the bundled commons-compress library has no ZIP
+ * encryption/decryption support, so encrypted entries can be detected but
+ * not opened, created or rewritten. Rewrites refuse archives that contain
+ * encrypted entries instead of corrupting them.
+ */
 object ZipTools {
-    data class ZEntry(val name: String, val isDir: Boolean, val size: Long, val time: Long)
+    data class ZEntry(
+        val name: String,
+        val isDir: Boolean,
+        val size: Long,
+        val time: Long,
+        val compressedSize: Long = -1L,
+        val crc: Long = -1L,
+        val method: Int = -1,
+        val comment: String? = null
+    )
 
     /** One row of the virtual folder view. [path] has no trailing slash. */
     data class Node(val path: String, val name: String, val isDir: Boolean, val size: Long, val time: Long)
 
+    data class IntegrityReport(
+        val entries: Int,
+        val filesChecked: Int,
+        val bytesChecked: Long,
+        val encryptedEntries: Int,
+        /** Human-readable failures, capped; empty means the archive is sound. */
+        val failures: List<String>
+    ) {
+        val ok: Boolean get() = failures.isEmpty() && encryptedEntries == 0
+    }
+
+    private const val MAX_ENTRIES = 50_000
+    private const val MAX_ADD_FILES = 1_000
+
     fun list(zip: File): List<ZEntry> = ZipFile(zip).use { z ->
-        z.entries().toList().map { ZEntry(it.name, it.isDirectory, it.size, it.time) }
+        z.entries().toList().map {
+            ZEntry(it.name, it.isDirectory, it.size, it.time, it.compressedSize, it.crc, it.method, it.comment)
+        }
     }
 
     /** Direct children of [dir] ("" = zip root), folders first. Folders that only exist implicitly are included. */
@@ -82,9 +125,89 @@ object ZipTools {
         return count
     }
 
-    /** Rewrites the zip: entries are renamed via [rename] (null = keep) or dropped when [drop] says so. */
-    private fun rewrite(zip: File, drop: (String) -> Boolean, rename: (String) -> String?) {
-        val tmp = File(zip.parentFile, zip.name + ".tmp")
+    /**
+     * Count of entries that use ZIP encryption, detected from the local file
+     * headers via commons-compress (java.util.zip does not expose the flag).
+     * Such entries cannot be read or created here: commons-compress has no
+     * ZIP password support.
+     */
+    fun encryptedEntryCount(zip: File): Int {
+        var count = 0
+        var seen = 0
+        ZipArchiveInputStream(FileInputStream(zip).buffered()).use { input ->
+            while (true) {
+                val e = input.nextZipEntry ?: break
+                if (++seen > MAX_ENTRIES) break
+                if (e.generalPurposeBit?.usesEncryption() == true) count++
+            }
+        }
+        return count
+    }
+
+    /**
+     * Reads every entry fully and verifies its CRC-32 against the value stored
+     * in the archive. Streaming, so memory stays flat on big archives.
+     */
+    fun testIntegrity(zip: File): IntegrityReport {
+        val failures = ArrayList<String>()
+        var entries = 0
+        var filesChecked = 0
+        var bytesChecked = 0L
+        val encrypted = runCatching { encryptedEntryCount(zip) }.getOrDefault(0)
+        ZipFile(zip).use { z ->
+            for (e in z.entries().toList()) {
+                entries++
+                if (entries > MAX_ENTRIES) {
+                    failures += "Stopped after $MAX_ENTRIES entries (safety cap)."
+                    break
+                }
+                if (e.isDirectory) continue
+                try {
+                    val crc = CRC32()
+                    z.getInputStream(e).use { input ->
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val r = input.read(buf)
+                            if (r < 0) break
+                            crc.update(buf, 0, r)
+                            bytesChecked += r
+                        }
+                    }
+                    filesChecked++
+                    if (e.crc != -1L && crc.value != e.crc && failures.size < 50) {
+                        failures += "${e.name}: CRC mismatch (stored ${e.crc.toString(16)}, computed ${crc.value.toString(16)})"
+                    }
+                } catch (ex: Exception) {
+                    if (failures.size < 50) failures += "${e.name}: ${ex.message ?: ex.javaClass.simpleName}"
+                }
+            }
+        }
+        if (encrypted > 0) {
+            failures += "$encrypted entr${if (encrypted == 1) "y is" else "ies are"} password-encrypted; " +
+                "the bundled library cannot decrypt ZIP passwords, so those entries were not verified."
+        }
+        return IntegrityReport(entries, filesChecked, bytesChecked, encrypted, failures)
+    }
+
+    /**
+     * Core rewrite: copies kept entries (preserving time, comment, extra field
+     * and STORED method where present), then applies [additions]
+     * (entry name to source file). Writes to a temp file, backs the original
+     * up to "<name>.bak", then atomically replaces it.
+     */
+    private fun rewrite(
+        zip: File,
+        drop: (String) -> Boolean,
+        rename: (String) -> String?,
+        additions: List<Pair<String, File>> = emptyList()
+    ) {
+        require(zip.isFile) { "Not a file: ${zip.name}" }
+        require(encryptedEntryCount(zip) == 0) {
+            "This archive has password-encrypted entries. The bundled library cannot " +
+                "decrypt ZIP passwords, so the archive was left untouched."
+        }
+        val parent = zip.parentFile ?: File(".")
+        val tmp = File(parent, zip.name + ".tmp-" + System.currentTimeMillis())
         try {
             ZipFile(zip).use { z ->
                 ZipOutputStream(tmp.outputStream().buffered()).use { out ->
@@ -96,6 +219,8 @@ object ZipTools {
                         require(seen.add(newName)) { "Duplicate name in zip: $newName" }
                         val ne = ZipEntry(newName)
                         ne.time = e.time
+                        e.comment?.let { ne.comment = it }
+                        e.extra?.let { ne.extra = it }
                         if (e.method == ZipEntry.STORED) {
                             ne.method = ZipEntry.STORED; ne.size = e.size; ne.compressedSize = e.size; ne.crc = e.crc
                         }
@@ -103,10 +228,30 @@ object ZipTools {
                         if (!e.isDirectory) z.getInputStream(e).use { it.copyTo(out) }
                         out.closeEntry()
                     }
+                    for ((name, source) in additions) {
+                        require(seen.add(name)) { "\"${name.substringAfterLast('/')}\" already exists in the archive" }
+                        val ne = ZipEntry(name)
+                        ne.time = source.lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
+                        out.putNextEntry(ne)
+                        source.inputStream().buffered().use { it.copyTo(out) }
+                        out.closeEntry()
+                    }
                 }
             }
-            check(zip.delete()) { "Cannot replace the zip" }
-            check(tmp.renameTo(zip)) { "Cannot replace the zip" }
+            // Backup first, then atomic replace. An older .bak is never
+            // overwritten: it gets a timestamped sibling instead.
+            var backup = File(parent, zip.name + ".bak")
+            if (backup.exists()) {
+                backup = File(parent, zip.name + "." + System.currentTimeMillis() + ".bak")
+            }
+            zip.copyTo(backup, overwrite = false)
+            try {
+                Files.move(tmp.toPath(), zip.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (ex: Exception) {
+                // Some filesystems refuse ATOMIC_MOVE; fall back to plain replace.
+                Files.move(tmp.toPath(), zip.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally {
             if (tmp.exists()) tmp.delete()
         }
@@ -122,8 +267,55 @@ object ZipTools {
         rewrite(zip, { false }) { name -> if (matches(name, path)) newPath + name.removePrefix(path) else null }
     }
 
-    /** Removes the selected files/folders from the zip (used after a "move out of zip"). */
+    /** Removes the selected files/folders from the zip (backup .bak is kept). */
     fun remove(zip: File, selected: Collection<String>) {
         rewrite(zip, { name -> selected.any { matches(name, it) } }) { null }
+    }
+
+    private fun checkEntryName(name: String) {
+        require(name.isNotBlank() && !name.startsWith("/") && !name.contains('\\') &&
+            name.split('/').none { it == ".." || it.isEmpty() }) { "Invalid entry name: $name" }
+    }
+
+    /**
+     * Adds [files] into folder [destDir] inside the zip ("" = root). Folders
+     * are added recursively, keeping their structure. When [replaceExisting]
+     * is false an existing name aborts the whole operation before anything is
+     * written; when true the old entry is replaced.
+     */
+    fun addFiles(zip: File, files: List<File>, destDir: String, replaceExisting: Boolean = false): Int {
+        require(files.isNotEmpty()) { "No files to add" }
+        val prefix = if (destDir.isEmpty()) "" else destDir.trim('/') + "/"
+        val additions = ArrayList<Pair<String, File>>()
+        for (f in files) {
+            require(f.exists()) { "Not found: ${f.path}" }
+            if (f.isDirectory) {
+                val base = f.parentFile ?: f
+                f.walkTopDown().filter { it.isFile }.forEach { child ->
+                    additions += (prefix + child.relativeTo(base).path.replace(File.separatorChar, '/')) to child
+                }
+            } else {
+                additions += (prefix + f.name) to f
+            }
+            require(additions.size <= MAX_ADD_FILES) { "Too many files to add at once (cap $MAX_ADD_FILES)" }
+        }
+        additions.forEach { checkEntryName(it.first) }
+        require(additions.map { it.first }.toSet().size == additions.size) { "Two picked files have the same name" }
+        val existing = list(zip).map { it.name }.toSet()
+        val clash = additions.map { it.first }.filter { it in existing }
+        require(replaceExisting || clash.isEmpty()) {
+            "\"${clash.first().substringAfterLast('/')}\" already exists in the archive"
+        }
+        val dropNames = clash.toSet()
+        rewrite(zip, { it in dropNames }, { null }, additions)
+        return additions.size
+    }
+
+    /** Replaces the single entry [entryPath] with the contents of [source]. */
+    fun replaceEntry(zip: File, entryPath: String, source: File) {
+        require(source.isFile) { "Replacement is not a file: ${source.name}" }
+        checkEntryName(entryPath)
+        require(list(zip).any { it.name == entryPath && !it.isDir }) { "Entry not found: $entryPath" }
+        rewrite(zip, { it == entryPath }, { null }, listOf(entryPath to source))
     }
 }

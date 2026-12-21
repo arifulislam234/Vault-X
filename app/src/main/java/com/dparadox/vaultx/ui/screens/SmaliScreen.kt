@@ -16,7 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,6 +67,10 @@ fun SmaliScreen(path: String, nav: NavController) {
     var disReport by remember(path) { mutableStateOf<SmaliDisassembleReport?>(null) }
     var asmReport by remember(path) { mutableStateOf<SmaliAssembleReport?>(null) }
     var rebuildReport by remember(path) { mutableStateOf<ApkRebuildReport?>(null) }
+    var lastError by remember(path) { mutableStateOf<String?>(null) }
+    var showError by remember { mutableStateOf(false) }
+    var navMode by rememberSaveable(path) { mutableStateOf("Files") }
+    val clipboard = LocalClipboardManager.current
 
     val entries by produceState<List<String>?>(null, path) {
         value = withContext(Dispatchers.IO) { SmaliTools.dexEntries(source) }
@@ -90,6 +97,18 @@ fun SmaliScreen(path: String, nav: NavController) {
         }
     }
 
+    // Method outline: scanned once per disassembly (caps keep 4 GB phones
+    // safe), then filtered in memory by the search box.
+    var methodIndex by remember(path, entry) {
+        mutableStateOf<List<Pair<File, String>>?>(null)
+    }
+    LaunchedEffect(navMode, workDir, refreshTick) {
+        if (navMode != "Methods") return@LaunchedEffect
+        val dir = workDir ?: return@LaunchedEffect
+        methodIndex = null
+        methodIndex = withContext(Dispatchers.IO) { scanSmaliMethods(dir) }
+    }
+
     fun disassemble() {
         val e = entry ?: return
         val dir = workDir ?: return
@@ -104,7 +123,10 @@ fun SmaliScreen(path: String, nav: NavController) {
                 disReport = it
                 refreshTick++
                 snack.showSnackbar("Disassembled ${it.fileCount} smali files")
-            }.onFailure { snack.showSnackbar("Disassemble failed: ${it.message}") }
+            }.onFailure {
+                lastError = "Disassemble failed:\n" + (it.message ?: it.javaClass.simpleName)
+                snack.showSnackbar("Disassemble failed — tap View error for details")
+            }
         }
     }
 
@@ -122,7 +144,10 @@ fun SmaliScreen(path: String, nav: NavController) {
                 asmReport = it
                 refreshTick++
                 snack.showSnackbar("Assembled ${it.outDex.name}")
-            }.onFailure { snack.showSnackbar("Assemble failed: ${it.message}") }
+            }.onFailure {
+                lastError = "Assemble failed:\n" + (it.message ?: it.javaClass.simpleName)
+                snack.showSnackbar("Assemble failed — tap View error for details")
+            }
         }
     }
 
@@ -140,7 +165,10 @@ fun SmaliScreen(path: String, nav: NavController) {
                 rebuildReport = it
                 refreshTick++
                 snack.showSnackbar("Rebuilt + signed: ${it.outApk.path}")
-            }.onFailure { snack.showSnackbar("Rebuild failed: ${it.message}") }
+            }.onFailure {
+                lastError = "Rebuild failed:\n" + (it.message ?: it.javaClass.simpleName)
+                snack.showSnackbar("Rebuild failed — tap View error for details")
+            }
         }
     }
 
@@ -306,9 +334,50 @@ fun SmaliScreen(path: String, nav: NavController) {
                 )
             }
 
+            lastError?.let { err ->
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                ) {
+                    Row(
+                        Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.ErrorOutline, null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            err.lineSequence().firstOrNull() ?: "Error",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton({ showError = true }) { Text("View error") }
+                        IconButton({ lastError = null }) { Icon(Icons.Rounded.Close, "Dismiss") }
+                    }
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf("Files", "Classes", "Methods").forEach { mode ->
+                    FilterChip(navMode == mode, { navMode = mode }, { Text(mode) })
+                }
+            }
+
             OutlinedTextField(
                 query, { query = it },
-                label = { Text("Search smali (path or content)") }, singleLine = true,
+                label = {
+                    Text(when (navMode) {
+                        "Classes" -> "Search classes"
+                        "Methods" -> "Search methods"
+                        else -> "Search smali (path or content)"
+                    })
+                }, singleLine = true,
                 leadingIcon = { Icon(Icons.Rounded.Search, null) },
                 trailingIcon = if (query.isNotEmpty()) ({
                     IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear") }
@@ -318,38 +387,144 @@ fun SmaliScreen(path: String, nav: NavController) {
 
             val list = listing?.first.orEmpty()
             val total = listing?.second ?: 0
-            Text(
-                when {
-                    listing == null -> "Listing smali files…"
-                    total == 0 -> "No .smali files — disassemble first."
-                    total > list.size -> "$total matches — showing first ${list.size}, refine the search"
-                    else -> "$total .smali files — tap to edit"
-                },
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-            LazyColumn(Modifier.fillMaxSize()) {
-                items(list, key = { it.path }) { f ->
-                    val rel = workDir?.let { f.relativeTo(it).path } ?: f.name
-                    ListItem(
-                        modifier = Modifier.clickable {
-                            nav.navigate("editor/" + encSmaliPath(f.path))
-                        },
-                        headlineContent = {
-                            Text(
-                                rel,
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        supportingContent = { Text(FileOps.formatSize(f.length())) },
-                        trailingContent = { Icon(Icons.Rounded.Edit, "Edit") }
+            when (navMode) {
+                "Classes" -> {
+                    val q = query.trim().lowercase()
+                    val classes = remember(list, workDir, q) {
+                        list.map { f ->
+                            val rel = workDir?.let { f.relativeTo(it).path } ?: f.name
+                            f to rel.removeSuffix(".smali").replace('/', '.')
+                        }.filter { q.isEmpty() || it.second.lowercase().contains(q) }
+                    }
+                    Text(
+                        if (total == 0) "No .smali files — disassemble first."
+                        else "${classes.size} class(es) shown" +
+                            if (total > list.size) " (of $total files; refine the search)" else "",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                     )
-                    HorizontalDivider()
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(classes, key = { it.first.path }) { (f, className) ->
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    nav.navigate("editor/" + encSmaliPath(f.path))
+                                },
+                                headlineContent = {
+                                    Text(className, fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                },
+                                supportingContent = { Text(FileOps.formatSize(f.length())) },
+                                trailingContent = { Icon(Icons.Rounded.Edit, "Edit") }
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                }
+                "Methods" -> {
+                    val q = query.trim().lowercase()
+                    val methods = remember(methodIndex, q) {
+                        methodIndex.orEmpty().filter {
+                            q.isEmpty() || it.second.lowercase().contains(q) ||
+                                it.first.name.lowercase().contains(q)
+                        }
+                    }
+                    Text(
+                        when {
+                            existingCount == 0 -> "No .smali files — disassemble first."
+                            methodIndex == null -> "Scanning methods…"
+                            else -> "${methods.size} method(s)" +
+                                (if (methods.size > 1000) " — showing first 1000, refine the search" else "") +
+                                ". Tap opens the class file in the editor (use Find there to jump to the method); copy button copies the signature."
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(methods.take(1000),
+                            key = { it.first.path + "|" + it.second }) { (f, sig) ->
+                            val rel = workDir?.let { f.relativeTo(it).path } ?: f.name
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    nav.navigate("editor/" + encSmaliPath(f.path))
+                                },
+                                headlineContent = {
+                                    Text(sig, fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                },
+                                supportingContent = {
+                                    Text(rel.removeSuffix(".smali").replace('/', '.'),
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                },
+                                trailingContent = {
+                                    IconButton({
+                                        clipboard.setText(AnnotatedString(sig))
+                                        scope.launch { snack.showSnackbar("Method signature copied") }
+                                    }) { Icon(Icons.Rounded.ContentCopy, "Copy signature") }
+                                }
+                            )
+                            HorizontalDivider()
+                        }
+                    }
+                }
+                else -> {
+                    Text(
+                        when {
+                            listing == null -> "Listing smali files…"
+                            total == 0 -> "No .smali files — disassemble first."
+                            total > list.size -> "$total matches — showing first ${list.size}, refine the search"
+                            else -> "$total .smali files — tap to edit"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
+                    LazyColumn(Modifier.fillMaxSize()) {
+                        items(list, key = { it.path }) { f ->
+                            val rel = workDir?.let { f.relativeTo(it).path } ?: f.name
+                            ListItem(
+                                modifier = Modifier.clickable {
+                                    nav.navigate("editor/" + encSmaliPath(f.path))
+                                },
+                                headlineContent = {
+                                    Text(
+                                        rel,
+                                        fontFamily = FontFamily.Monospace,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                supportingContent = { Text(FileOps.formatSize(f.length())) },
+                                trailingContent = { Icon(Icons.Rounded.Edit, "Edit") }
+                            )
+                            HorizontalDivider()
+                        }
+                    }
                 }
             }
         }
+    }
+
+    if (showError) {
+        val err = lastError.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showError = false },
+            title = { Text("Error details") },
+            text = {
+                SelectionContainer {
+                    Text(err, fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton({
+                    clipboard.setText(AnnotatedString(err))
+                    showError = false
+                    scope.launch { snack.showSnackbar("Error copied") }
+                }) { Text("Copy") }
+            },
+            dismissButton = { TextButton({ showError = false }) { Text("Close") } }
+        )
     }
 
     if (confirmDisassemble) {
@@ -374,4 +549,34 @@ fun SmaliScreen(path: String, nav: NavController) {
             }
         )
     }
+}
+
+
+/**
+ * Scans .smali files for ".method" declarations (file to signature).
+ * Capped for 4 GB phones: at most 3000 files, 1 MB read per file,
+ * 20000 methods. Runs on the caller's IO dispatcher.
+ */
+private fun scanSmaliMethods(dir: File): List<Pair<File, String>> {
+    if (!dir.isDirectory) return emptyList()
+    val out = ArrayList<Pair<File, String>>()
+    var files = 0
+    dir.walkTopDown().filter { it.isFile && it.extension == "smali" }.take(3000).forEach { f ->
+        if (files >= 3000 || out.size >= 20000) return@forEach
+        files++
+        runCatching {
+            f.bufferedReader().useLines { lines ->
+                var read = 0
+                for (line in lines) {
+                    read += line.length
+                    if (read > 1_000_000 || out.size >= 20000) break
+                    val t = line.trim()
+                    if (t.startsWith(".method ")) {
+                        out += f to t.removePrefix(".method ").trim()
+                    }
+                }
+            }
+        }
+    }
+    return out
 }

@@ -44,18 +44,31 @@ object Crypto {
 
     fun encryptStream(input: InputStream, dst: File) {
         val c = Cipher.getInstance(T); c.init(Cipher.ENCRYPT_MODE, key())
-        dst.outputStream().use { out ->
-            out.write(c.iv)
-            CipherOutputStream(out, c).use { input.copyTo(it) }
-        }
+        // Write to a temp file first so a failure never leaves a half-written vault file behind.
+        val tmp = File(dst.parentFile, dst.name + ".vxtmp")
+        try {
+            tmp.outputStream().use { out ->
+                out.write(c.iv)
+                CipherOutputStream(out, c).use { input.copyTo(it) }
+            }
+            if (!tmp.renameTo(dst)) { tmp.copyTo(dst, overwrite = true); tmp.delete() }
+        } catch (e: Exception) { tmp.delete(); throw e }
     }
 
     fun decryptFile(src: File, dst: File) {
-        src.inputStream().use { i ->
-            val iv = ByteArray(12)
-            require(i.read(iv) == 12) { "Corrupt vault file" }
-            val c = Cipher.getInstance(T); c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            CipherInputStream(i, c).use { cis -> dst.outputStream().use { cis.copyTo(it) } }
-        }
+        // Decrypt to a temp file and only move it into place after the GCM tag has verified,
+        // so tampered data never leaves partial plaintext at the destination.
+        val tmp = File(dst.parentFile, dst.name + ".vxtmp")
+        try {
+            src.inputStream().use { i ->
+                val iv = ByteArray(12)
+                var got = 0
+                while (got < 12) { val n = i.read(iv, got, 12 - got); if (n < 0) break; got += n }
+                require(got == 12) { "Corrupt vault file" }
+                val c = Cipher.getInstance(T); c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+                CipherInputStream(i, c).use { cis -> tmp.outputStream().use { cis.copyTo(it) } }
+            }
+            if (!tmp.renameTo(dst)) { tmp.copyTo(dst, overwrite = true); tmp.delete() }
+        } catch (e: Exception) { tmp.delete(); throw e }
     }
 }

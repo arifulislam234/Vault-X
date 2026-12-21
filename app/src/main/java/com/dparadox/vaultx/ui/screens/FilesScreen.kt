@@ -87,8 +87,6 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
     LaunchedEffect(searching) { if (searching) runCatching { searchFocus.requestFocus() } }
     val snack = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val sl = remember { (ctx.applicationContext as com.dparadox.vaultx.VaultXApp).sl }
-    var uploadPick by remember { mutableStateOf<List<File>?>(null) }
     val selecting = vm.selected.isNotEmpty()
     val picker = LocalPicker.current   // set when another app asked for a file
     val dual = LocalUiStyle.current == UiStyle.DUAL_PANE && picker == null
@@ -319,7 +317,6 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
                     onCut = { vm.copyOrCut(true) },
                     onDelete = { confirmDelete = true },
                     onShareLink = { main.shareDraft = sel.map { it.path }; vm.selected = emptySet(); nav.navigate("newlink") },
-                    onUpload = { uploadPick = sel },
                     onCompress = { dialog = FileDialog.Compress },
                     onRename = { dialog = FileDialog.Rename(it) },
                     onInfo = { dialog = FileDialog.Info(it) },
@@ -333,7 +330,8 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
                     onSignApk = { signApkFile = it },
                     onDowngradeApk = { downgradeApkFile = it },
                     onMergeApk = { mergeApkFile = it },
-                    onViewApkContents = { nav.navigate("apkcontents/" + com.dparadox.vaultx.ui.Nav.enc(it.path)) }
+                    onViewApkContents = { nav.navigate("apkcontents/" + com.dparadox.vaultx.ui.Nav.enc(it.path)) },
+                    onHexView = { nav.navigate("hex/" + com.dparadox.vaultx.ui.Nav.enc(it.path)) }
                 ),
                 Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)
             )
@@ -361,10 +359,6 @@ fun FilesScreen(nav: NavController, main: MainViewModel, vm: FilesViewModel = vi
             forcePermanent = sel.any { com.dparadox.vaultx.data.files.PrivilegedAccess.shouldUse(it) },
             onDismiss = { confirmDelete = false }
         ) { permanent -> confirmDelete = false; vm.delete(permanent) }
-    }
-
-    uploadPick?.let { picked ->
-        UploadTargetDialog(sl, picked.size, onDismiss = { uploadPick = null }) { chats -> vm.upload(picked, chats); uploadPick = null }
     }
 
     when (val d = dialog) {
@@ -463,7 +457,7 @@ private fun Dashboard(vm: FilesViewModel, nav: NavController, main: MainViewMode
         }
         items(vm.volumes) { v ->
             Box(Modifier.padding(horizontal = VxSpace.screen)) {
-                StorageCard(v, onBrowse = { vm.go(v.root) }, onCloud = { main.tab = 1 }, onShare = { main.tab = 2 })
+                StorageCard(v, onBrowse = { vm.go(v.root) }, onDrive = { nav.navigate("drive") }, onShare = { main.tab = 2 })
             }
         }
         item {
@@ -494,7 +488,7 @@ private fun Dashboard(vm: FilesViewModel, nav: NavController, main: MainViewMode
 }
 
 @Composable
-private fun StorageCard(v: FileOps.Volume, onBrowse: () -> Unit, onCloud: () -> Unit, onShare: () -> Unit) {
+private fun StorageCard(v: FileOps.Volume, onBrowse: () -> Unit, onDrive: () -> Unit, onShare: () -> Unit) {
     val used = ((v.total - v.free).toFloat() / v.total.coerceAtLeast(1)).coerceIn(0f, 1f)
     val anim by animateFloatAsState(used, tween(900), label = "storage")
     val heroFg = heroForeground()
@@ -536,7 +530,7 @@ private fun StorageCard(v: FileOps.Volume, onBrowse: () -> Unit, onCloud: () -> 
         Spacer(Modifier.height(VxSpace.lg))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VxSpace.sm)) {
             VxHeroSolidButton("Browse", Icons.Rounded.FolderOpen, onBrowse, Modifier.weight(1f), stacked = true)
-            VxHeroGlassButton("Cloud", Icons.Rounded.CloudUpload, onCloud, Modifier.weight(1f), stacked = true)
+            VxHeroGlassButton("Drive", Icons.Rounded.Cloud, onDrive, Modifier.weight(1f), stacked = true)
             VxHeroGlassButton("Share", Icons.Rounded.Share, onShare, Modifier.weight(1f), stacked = true)
         }
     }

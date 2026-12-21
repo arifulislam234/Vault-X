@@ -100,6 +100,7 @@ class InstallerActivity : AppCompatActivity() {
         val sl = (application as VaultXApp).sl
         lockEnabled = runBlocking { sl.settings.appLock.first() }
         locked = lockEnabled
+        if (lockEnabled) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         lifecycleScope.launch { sl.settings.privMode.collect { com.dparadox.vaultx.data.files.PrivilegedAccess.mode = it } }
         lifecycleScope.launch { sl.settings.appLock.collect { lockEnabled = it; if (!it) locked = false } }
 
@@ -161,10 +162,8 @@ class InstallerActivity : AppCompatActivity() {
 
 /** Copies the incoming URI to a real file (cache) so pm / merge / clone can read it. */
 private suspend fun materialize(ctx: android.content.Context, uri: Uri): File = withContext(Dispatchers.IO) {
-    if (uri.scheme == "file") {
-        val f = File(uri.path ?: error("Bad file path"))
-        if (f.isFile) return@withContext f
-    }
+    // Always copy into private cache first: a file on shared storage could be swapped
+    // by another app between inspection and install (TOCTOU).
     var name = "installer.apk"
     runCatching {
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -176,7 +175,7 @@ private suspend fun materialize(ctx: android.content.Context, uri: Uri): File = 
     }
     val safe = name.replace(Regex("[^A-Za-z0-9._ -]"), "_")
     val dir = File(ctx.cacheDir, "installer").apply { mkdirs() }
-    val out = File(dir, safe)
+    val out = File(dir, java.util.UUID.randomUUID().toString().take(8) + "_" + safe)
     val input = ctx.contentResolver.openInputStream(uri) ?: error("Cannot open this file")
     input.use { i -> out.outputStream().use { o -> i.copyTo(o) } }
     check(out.isFile && out.length() > 0) { "The file could not be read" }

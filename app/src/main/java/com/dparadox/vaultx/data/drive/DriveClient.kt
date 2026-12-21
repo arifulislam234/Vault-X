@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -180,7 +181,7 @@ class DriveClient(private val http: OkHttpClient, private val settings: Settings
 
     private fun page(ok: Boolean, msg: String): String =
         "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'><title>Vault X</title></head>" +
-            "<body style='font-family:sans-serif;text-align:center;padding:40px'><h2>${if (ok) "✓" else "✗"} Vault X</h2><p>$msg</p>" +
+            "<body style='font-family:sans-serif;text-align:center;padding:40px'><h2>${if (ok) "✓" else "✗"} Vault X</h2><p>${msg.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")}</p>" +
             (if (ok) "<p><a href='vaultx://drive' style='font-size:20px'>Open Vault X</a></p><script>setTimeout(function(){location.href='vaultx://drive'},600)</script>" else "") +
             "</body></html>"
 
@@ -348,7 +349,8 @@ class DriveClient(private val http: OkHttpClient, private val settings: Settings
 
     /** Name to save the file under (Google Docs get an Office extension). */
     fun localName(f: DriveFile): String =
-        (if (f.isGoogleDoc && !f.name.endsWith(exportExt(f.mime), true)) f.name + exportExt(f.mime) else f.name).replace('/', '_')
+        (if (f.isGoogleDoc && !f.name.endsWith(exportExt(f.mime), true)) f.name + exportExt(f.mime) else f.name)
+            .replace('/', '_').replace('\\', '_').let { if (it.isBlank() || it == "." || it == "..") "file" else it }
 
     suspend fun download(f: DriveFile, dest: File, onProgress: (Long, Long) -> Unit = { _, _ -> }): File {
         val url = if (f.isGoogleDoc) "$API/files/${f.id}/export".toHttpUrl().newBuilder().addQueryParameter("mimeType", exportMime(f.mime)).build()
@@ -376,7 +378,13 @@ class DriveClient(private val http: OkHttpClient, private val settings: Settings
 
     suspend fun downloadBytes(f: DriveFile): ByteArray {
         val url = "$API/files/${f.id}".toHttpUrl().newBuilder().addQueryParameter("alt", "media").build()
-        return api({ t -> authed(url, t).build() }) { r -> r.body!!.bytes() }
+        return api({ t -> authed(url, t).build() }) { r ->
+            val body = r.body ?: throw IOException("Empty answer from Drive")
+            require(body.contentLength() <= 10_000_000L) { "File is too large to open as text" }
+            val bytes = body.bytes()
+            require(bytes.size <= 10_000_000) { "File is too large to open as text" }
+            bytes
+        }
     }
 
     private suspend fun resumable(
@@ -386,7 +394,12 @@ class DriveClient(private val http: OkHttpClient, private val settings: Settings
             authed(initUrl, t).header("X-Upload-Content-Type", type).header("X-Upload-Content-Length", length.toString())
                 .method(method, json(meta)).build()
         }) { r -> r.header("Location") ?: throw IOException("Drive did not start the upload") }
-        return api({ t -> Request.Builder().url(session).header("Authorization", "Bearer $t").put(body()).build() }) { r ->
+        // Never send the bearer token to a session URL that is not Google HTTPS.
+        val sessionUrl = session.toHttpUrlOrNull()
+        require(sessionUrl != null && sessionUrl.isHttps && (sessionUrl.host == "googleapis.com" || sessionUrl.host.endsWith(".googleapis.com"))) {
+            "Drive returned an unexpected upload address"
+        }
+        return api({ t -> Request.Builder().url(sessionUrl).header("Authorization", "Bearer $t").put(body()).build() }) { r ->
             fileOf(JSONObject(r.body!!.string()))
         }
     }

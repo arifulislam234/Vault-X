@@ -98,7 +98,9 @@ object FileOps {
     fun search(root: File, q: String, limit: Int = 300): List<File> =
         root.walkTopDown().filter { it != root && it.name.contains(q, ignoreCase = true) }.take(limit).toList()
 
-    fun unique(dir: File, name: String): File {
+    fun unique(dir: File, rawName: String): File {
+        // A name coming from a server/archive must never escape [dir] ("..", "a/b", "a\\b").
+        val name = rawName.replace('/', '_').replace('\\', '_').let { if (it.isBlank() || it == "." || it == "..") "file" else it }
         // Android/data & Android/obb: java.io cannot see what is there, so ask Root / Shizuku for the names
         if (PrivilegedAccess.shouldUse(dir)) {
             val taken = runCatching { PrivilegedAccess.list(dir).map { it.name }.toSet() }.getOrDefault(emptySet())
@@ -121,11 +123,15 @@ object FileOps {
         else if (f.isFile) f.length() else f.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     fun copyTo(src: File, dst: File) {
+        val sc = src.canonicalPath; val dc = dst.canonicalPath
+        require(sc != dc && !dc.startsWith(sc + File.separator)) { "Cannot copy a folder into itself" }
         if (PrivilegedAccess.shouldUse(src) || PrivilegedAccess.shouldUse(dst)) { PrivilegedAccess.copy(src, dst); return }
         if (src.isDirectory) src.copyRecursively(dst, overwrite = false) else src.copyTo(dst, overwrite = false)
     }
 
     fun moveTo(src: File, dst: File) {
+        val sc = src.canonicalPath; val dc = dst.canonicalPath
+        require(sc != dc && !dc.startsWith(sc + File.separator)) { "Cannot move a folder into itself" }
         if (PrivilegedAccess.shouldUse(src) || PrivilegedAccess.shouldUse(dst)) { PrivilegedAccess.move(src, dst); return }
         if (src.renameTo(dst)) return
         copyTo(src, dst)
@@ -182,6 +188,22 @@ object FileOps {
     fun extract(archive: File, outDir: File) {
         outDir.mkdirs()
         val root = outDir.canonicalPath
+        // Zip-bomb guard: cap entry count and total extracted bytes at the free space of the target.
+        var entries = 0
+        var written = 0L
+        val cap = outDir.usableSpace.coerceAtLeast(0L)
+        fun guardEntry() { require(++entries <= 20_000) { "Archive has too many entries" } }
+        fun copyLimited(input: java.io.InputStream, t: File) {
+            t.outputStream().use { o ->
+                val buf = ByteArray(65536)
+                while (true) {
+                    val r = input.read(buf); if (r < 0) break
+                    written += r
+                    require(written <= cap) { "Archive expands beyond the free space on this device" }
+                    o.write(buf, 0, r)
+                }
+            }
+        }
         fun target(name: String): File {
             val t = File(outDir, name)
             require(t.canonicalPath == root || t.canonicalPath.startsWith(root + File.separator)) { "Unsafe path in archive" }
@@ -191,23 +213,25 @@ object FileOps {
         when {
             n.endsWith(".zip") -> ZipFile(archive).use { z ->
                 for (e in z.entries().toList()) {
+                    guardEntry()
                     val t = target(e.name)
                     if (e.isDirectory) t.mkdirs() else {
                         t.parentFile?.mkdirs()
-                        z.getInputStream(e).use { i -> t.outputStream().use { o -> i.copyTo(o) } }
+                        z.getInputStream(e).use { i -> copyLimited(i, t) }
                     }
                 }
             }
             n.endsWith(".7z") -> SevenZFile(archive).use { s ->
                 while (true) {
                     val e = s.nextEntry ?: break
+                    guardEntry()
                     val t = target(e.name)
                     if (e.isDirectory) t.mkdirs() else {
                         t.parentFile?.mkdirs()
-                        t.outputStream().use { o ->
-                            val buf = ByteArray(65536)
-                            while (true) { val r = s.read(buf); if (r < 0) break; o.write(buf, 0, r) }
-                        }
+                        copyLimited(object : java.io.InputStream() {
+                            override fun read(): Int { val b = ByteArray(1); val n = s.read(b); return if (n < 0) -1 else b[0].toInt() and 255 }
+                            override fun read(b: ByteArray, off: Int, len: Int): Int = s.read(b, off, len)
+                        }, t)
                     }
                 }
             }
@@ -215,7 +239,7 @@ object FileOps {
                 untar(TarArchiveInputStream(GzipCompressorInputStream(archive.inputStream().buffered()))) { target(it) }
             n.endsWith(".tar") -> untar(TarArchiveInputStream(archive.inputStream().buffered())) { target(it) }
             n.endsWith(".gz") -> GzipCompressorInputStream(archive.inputStream().buffered()).use { i ->
-                File(outDir, archive.nameWithoutExtension).outputStream().use { o -> i.copyTo(o) }
+                copyLimited(i, target(archive.nameWithoutExtension))
             }
             else -> error("Unsupported archive")
         }
@@ -228,6 +252,8 @@ object FileOps {
                 val f = target(e.name)
                 if (e.isDirectory) f.mkdirs() else {
                     f.parentFile?.mkdirs()
+                    // tar entries declare their size; refuse one bigger than the free space
+                    require(e.size <= (f.parentFile?.usableSpace ?: 0L)) { "Archive expands beyond the free space on this device" }
                     f.outputStream().use { o -> t.copyTo(o) }
                 }
             }

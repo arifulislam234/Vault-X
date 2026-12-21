@@ -6,8 +6,6 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // Fallback source for TDLib builds published on JitPack (only com.github.* is allowed from here)
-        maven("https://jitpack.io") { content { includeGroup("com.github.fazilus") } }
     }
 }
 rootProject.name = "VaultX"

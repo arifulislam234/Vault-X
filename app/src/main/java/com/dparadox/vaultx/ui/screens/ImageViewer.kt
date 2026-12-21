@@ -54,7 +54,6 @@ import com.dparadox.vaultx.data.files.FileKind
 import com.dparadox.vaultx.data.files.FileOps
 import com.dparadox.vaultx.ui.ViewerQueue
 import com.dparadox.vaultx.ui.externalOpen
-import com.dparadox.vaultx.work.Uploads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -143,13 +142,6 @@ fun ImageScreen(path: String, nav: NavController) {
                     DropdownMenu(more, { more = false }) {
                         DropdownMenuItem(text = { Text("Open with…") }, leadingIcon = { Icon(Icons.Rounded.OpenInNew, null) },
                             onClick = { more = false; current?.let { externalOpen(ctx, it) } })
-                        DropdownMenuItem(text = { Text("Upload to Telegram") }, leadingIcon = { Icon(Icons.Rounded.CloudUpload, null) },
-                            onClick = {
-                                more = false
-                                current?.let { f ->
-                                    scope.launch { Uploads.enqueue(ctx, sl, listOf(f)); Toast.makeText(ctx, "Queued for Telegram", Toast.LENGTH_SHORT).show() }
-                                }
-                            })
                         DropdownMenuItem(text = { Text("Favorite / unfavorite") }, leadingIcon = { Icon(Icons.Rounded.Star, null) },
                             onClick = {
                                 more = false

@@ -1,6 +1,0 @@
-• New: other apps can pick files with Vault X's own screens (system picker → Open from → Vault X)
-• Multi-select and file-type filtering in the picker
-• README now has screenshots and core features; the full history is in CHANGELOG.md
-• New: APK manager in Tools (installed apps and APK files: install, uninstall, extract, share, app info)
-• New: Media compressor in Tools (photos and videos, runs in the background)
-• New: PDF tools in Tools (images to PDF, merge, split by page range)

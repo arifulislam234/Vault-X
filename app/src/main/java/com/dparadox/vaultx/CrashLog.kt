@@ -41,7 +41,7 @@ object CrashLog {
 
     private const val SEEN = "last_exit_seen"
 
-    /** Native crashes (e.g. inside TDLib) bypass the Java handler; Android 11+ still records them. */
+    /** Native crashes bypass the Java handler; Android 11+ still records them. */
     private fun readExitInfo(ctx: Context): String? {
         if (android.os.Build.VERSION.SDK_INT < 30) return null
         return try {
@@ -73,7 +73,7 @@ object CrashLog {
             if (c in 32..126) cur.append(c.toChar()) else { if (cur.length >= 6) runs.add(cur.toString()); cur.setLength(0) }
         }
         if (cur.length >= 6) runs.add(cur.toString())
-        val keys = listOf(".so", "tdjni", "td::", "abort", "JNI", "drinkless", "SIG", "Wrong", "LogEvent", ".cpp", ".h:")
+        val keys = listOf(".so", "abort", "JNI", "SIG", "Wrong", "LogEvent", ".cpp", ".h:")
         return runs.filter { r -> keys.any { r.contains(it, ignoreCase = true) } }.distinct().take(40).joinToString("\n")
     }
 

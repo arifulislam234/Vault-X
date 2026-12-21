@@ -32,8 +32,7 @@ object PrivilegedAccess {
     fun isRestricted(f: File): Boolean {
         val p = f.path.replace("//", "/")
         return isSystemPath(f) ||
-            Regex("^/(storage/emulated/\\d+|sdcard|storage/self/primary|data/media/\\d+)/Android/(data|obb)(/.*)?$").matches(p) ||
-            p.contains("/Android/data/") || p.contains("/Android/obb/") || p.endsWith("/Android/data") || p.endsWith("/Android/obb")
+            Regex("^/(storage/emulated/\\d+|sdcard|storage/self/primary|data/media/\\d+)/Android/(data|obb)(/.*)?$").matches(p)
     }
 
     fun shouldUse(f: File) = enabled && isRestricted(f)
@@ -168,10 +167,12 @@ object PrivilegedAccess {
 
     fun list(dir: File): List<File> {
         val d = q(dir.path)
-        val out = exec("cd $d 2>/dev/null && for f in * .[!.]* ..?*; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue; stat -L -c '%F|%s|%Y|%n' \"\$f\" 2>/dev/null; done; true")
+        val out = exec("cd $d 2>/dev/null && for f in * .[!.]* ..?*; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue; stat -L -c '%F|%s|%Y|%n' -- \"\$f\" 2>/dev/null; done; true")
         return out.lineSequence().mapNotNull { line ->
             val p = line.split('|', limit = 4)
             if (p.size < 4) return@mapNotNull null
+            // A filename with a newline can forge a listing line; a real child name has no slash.
+            if (p[3].isEmpty() || p[3].contains('/') || p[3] == "." || p[3] == "..") return@mapNotNull null
             PFile(File(dir, p[3]).path, p[0].contains("directory"), p[1].toLongOrNull() ?: 0L, (p[2].toLongOrNull() ?: 0L) * 1000L)
         }.toList()
     }
@@ -184,13 +185,14 @@ object PrivilegedAccess {
     fun listPlain(dir: File): List<File> = runCatching {
         val d = q(dir.path)
         val p = ProcessBuilder("sh", "-c",
-            "cd $d 2>/dev/null && for f in * .[!.]* ..?*; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue; stat -L -c '%F|%s|%Y|%n' \"\$f\" 2>/dev/null; done; true"
+            "cd $d 2>/dev/null && for f in * .[!.]* ..?*; do [ -e \"\$f\" ] || [ -L \"\$f\" ] || continue; stat -L -c '%F|%s|%Y|%n' -- \"\$f\" 2>/dev/null; done; true"
         ).redirectErrorStream(true).start()
         val out = p.inputStream.bufferedReader().readText()
         p.waitFor()
         out.lineSequence().mapNotNull { line ->
             val parts = line.split('|', limit = 4)
             if (parts.size < 4) return@mapNotNull null
+            if (parts[3].isEmpty() || parts[3].contains('/') || parts[3] == "." || parts[3] == "..") return@mapNotNull null
             PFile(File(dir, parts[3]).path, parts[0].contains("directory"), parts[1].toLongOrNull() ?: 0L, (parts[2].toLongOrNull() ?: 0L) * 1000L)
         }.toList()
     }.getOrDefault(emptyList())
@@ -199,19 +201,28 @@ object PrivilegedAccess {
     fun copy(src: File, dst: File) {
         dst.parentFile?.let { if (!isRestricted(it)) it.mkdirs() }
         // "cp -r a b" would copy INTO b when b already exists, so a stale target is removed first (cache copies only)
-        if (!isRestricted(dst)) dst.deleteRecursively()
-        exec("cp -r ${q(src.path)} ${q(dst.path)}")
+        if (!isRestricted(dst)) { guardDestructive(dst); dst.deleteRecursively() }
+        exec("cp -r -- ${q(src.path)} ${q(dst.path)}")
     }
 
     /** Streams one restricted file into [dst] (used to open it with a viewer). */
     fun pull(src: File, dst: File) {
         dst.parentFile?.mkdirs()
-        val (p, ins) = stream("cat ${q(src.path)}")
+        val (p, ins) = stream("cat -- ${q(src.path)}")
         ins.use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
         p.waitFor()
     }
 
-    fun delete(f: File) { exec("rm -rf ${q(f.path)}") }
-    fun move(src: File, dst: File) { exec("mv ${q(src.path)} ${q(dst.path)}") }
-    fun mkdir(f: File) { exec("mkdir -p ${q(f.path)}") }
+    /** Refuses catastrophic targets (filesystem root, whole partitions, storage roots) for destructive ops. */
+    private fun guardDestructive(f: File) {
+        val p = f.path.replace("//", "/").trimEnd('/').ifEmpty { "/" }
+        val roots = setOf("/", "/system", "/vendor", "/product", "/odm", "/apex", "/data", "/proc", "/sys", "/dev",
+            "/etc", "/mnt", "/storage", "/storage/emulated", "/storage/emulated/0", "/sdcard", "/data/media",
+            "/data/media/0", "/cache", "/metadata", "/persist", "/firmware", "/config")
+        require(p !in roots && p.length > 1) { "Refusing to modify $p" }
+    }
+
+    fun delete(f: File) { guardDestructive(f); exec("rm -rf -- ${q(f.path)}") }
+    fun move(src: File, dst: File) { guardDestructive(src); exec("mv -- ${q(src.path)} ${q(dst.path)}") }
+    fun mkdir(f: File) { exec("mkdir -p -- ${q(f.path)}") }
 }

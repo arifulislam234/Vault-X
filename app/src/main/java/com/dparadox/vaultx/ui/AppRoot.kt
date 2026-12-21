@@ -152,6 +152,8 @@ fun openFile(ctx: Context, nav: NavController, f: File, queue: List<File>? = nul
     val kind = FileOps.kind(f)
     ViewerQueue.files = if (queue != null && kind in setOf(FileKind.IMAGE, FileKind.VIDEO, FileKind.AUDIO)) queue.filter { FileOps.kind(it) == kind } else emptyList()
     if (f.extension.equals("zip", true)) { nav.navigate("zip/${Nav.enc(f.path)}"); return }
+    if (f.extension.equals("dex", true)) { nav.navigate("dex/${Nav.enc(f.path)}"); return }
+    if (f.name.equals("resources.arsc", true)) { nav.navigate("arsc/${Nav.enc(f.path)}"); return }
     // HTML: always show the system "Open with" pop-up (browser, HTML viewer, text editor ...)
     if (f.extension.lowercase() in setOf("html", "htm", "xhtml")) { openWithChooser(ctx, f); return }
     if (FileOps.kind(f) == FileKind.AUDIO) {
@@ -194,14 +196,16 @@ fun AppRoot() {
         composable("media") { MediaScreen(nav, main) }
         composable("zip/{p}", arg) { ZipBrowserScreen(Nav.dec(it.arguments?.getString("p")), nav) }
         composable("library/{p}", arg) { LibraryScreen(Nav.dec(it.arguments?.getString("p")), nav, main) }
-        composable("history") { UploadHistoryScreen(nav) }
-        composable("stream") { StreamScreen(nav) }
-        composable("cloudmedia") { CloudMediaScreen(nav) }
         composable("cache") { CacheCleanerScreen(nav) }
         composable("apks") { ApkManagerScreen(nav) }
         composable("apkcontents/{p}", arg) { ApkContentsScreen(Nav.dec(it.arguments?.getString("p")), nav) }
         composable("pdftools") { PdfToolsScreen(nav) }
         composable("compress") { CompressScreen(nav) }
+        composable("dex/{p}", arg) { DexViewerScreen(Nav.dec(it.arguments?.getString("p")), nav) }
+        composable("hex/{p}", arg) { HexViewerScreen(Nav.dec(it.arguments?.getString("p")), nav) }
+        composable("compare") { FileCompareScreen(nav) }
+        composable("arsc/{p}", arg) { ArscViewerScreen(Nav.dec(it.arguments?.getString("p")), nav) }
+        composable("apktool/{p}", arg) { ApkToolScreen(Nav.dec(it.arguments?.getString("p")), nav) }
     }
 }
 
@@ -289,7 +293,6 @@ fun MainScaffold(nav: NavController, main: MainViewModel) {
                         subtitle = when (style) { UiStyle.DUAL_PANE -> "Dual-Pane"; UiStyle.MARIN -> "Marin"; else -> "Modern Purple Dark" },
                         tab = tab,
                         onFiles = { drawerFiles(it) },
-                        onHistory = { drawerRoute("history") },
                         onSettings = { drawerRoute("settings") }
                     )
                 }
@@ -353,7 +356,7 @@ private fun MainScaffoldContent(
 }
 
 @Composable
-private fun PurpleDrawer(subtitle: String, tab: Int, onFiles: (String) -> Unit, onHistory: () -> Unit, onSettings: () -> Unit) {
+private fun PurpleDrawer(subtitle: String, tab: Int, onFiles: (String) -> Unit, onSettings: () -> Unit) {
     val stat = remember {
         runCatching {
             val sf = android.os.StatFs(android.os.Environment.getExternalStorageDirectory().path)
@@ -406,12 +409,6 @@ private fun PurpleDrawer(subtitle: String, tab: Int, onFiles: (String) -> Unit, 
                 icon = { Icon(Icons.Rounded.History, null) },
                 selected = false,
                 onClick = { onFiles("recents") }
-            )
-            NavigationDrawerItem(
-                label = { Text("History") },
-                icon = { Icon(Icons.Rounded.History, null) },
-                selected = false,
-                onClick = onHistory
             )
             NavigationDrawerItem(
                 label = { Text("Settings") },

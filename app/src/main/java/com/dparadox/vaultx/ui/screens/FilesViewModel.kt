@@ -15,7 +15,6 @@ import com.dparadox.vaultx.data.db.Favorite
 import com.dparadox.vaultx.data.db.Recent
 import com.dparadox.vaultx.data.files.FileOps
 import com.dparadox.vaultx.data.files.SortMode
-import com.dparadox.vaultx.work.Uploads
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -237,25 +236,6 @@ class FilesViewModel(app: Application, private val saved: SavedStateHandle) : An
     }
 
     fun markOpened(f: File) = viewModelScope.launch(Dispatchers.IO) { sl.db.favDao().addRecent(Recent(f.path, System.currentTimeMillis())) }
-
-    /** @param chats channel keys to send to; null = every channel that is ticked in the Cloud tab. */
-    fun upload(files: List<File>, chats: List<String>? = null) {
-        viewModelScope.launch {
-            // Files inside Android/data are copied to the cache first, because Telegram upload reads them with normal file access.
-            val ready = withContext(Dispatchers.IO) {
-                files.map { f ->
-                    if (!com.dparadox.vaultx.data.files.PrivilegedAccess.shouldUse(f)) f
-                    else {
-                        val t = File(getApplication<Application>().cacheDir, "priv_upload/" + f.name).also { it.parentFile?.mkdirs() }
-                        runCatching { com.dparadox.vaultx.data.files.PrivilegedAccess.copy(f, t) }.getOrNull()
-                        if (t.exists()) t else f
-                    }
-                }
-            }
-            Uploads.enqueue(getApplication(), sl, ready, chats)
-            message = "Queued ${files.size} item(s) for Telegram"; selected = emptySet()
-        }
-    }
 
     /** Copies a file out of Android/data (Root/Shizuku) into the cache and returns the copy. */
     suspend fun pullToCache(f: File): File = withContext(Dispatchers.IO) {

@@ -62,11 +62,11 @@ object CacheCleaner {
         }
     }
 
-    /** [uploadsActive]: Telegram uploads keep temporary parts in Vault X's own cache, so cleaning waits for them. */
+    /** [uploadsActive]: running transfers keep temporary parts in Vault X's own cache, so cleaning waits for them. */
     fun clean(ctx: Context, uploadsActive: Boolean, selected: Set<String>? = null) {
         if (busy) return
         val app = ctx.applicationContext
-        if (uploadsActive) { _state.value = CacheState.Error("Telegram uploads are running. Clean the cache when they are finished."); return }
+        if (uploadsActive) { _state.value = CacheState.Error("Transfers are running. Clean the cache when they are finished."); return }
         if (selected != null && selected.isEmpty()) return
         if (!PrivilegedAccess.enabled) { _state.value = CacheState.Error("Turn on Root or Shizuku in Settings → System file access.", needsAccess = true); return }
         job = scope.launch {
@@ -74,7 +74,7 @@ object CacheCleaner {
                 _state.value = CacheState.Cleaning(0, 1, "Measuring…")
                 val all = measure(app)
                 val before = if (selected == null) all else all.filter { it.pkg in selected }
-                val pkgs = before.map { it.pkg }.filter { Regex("[A-Za-z0-9._]+").matches(it) }
+                val pkgs = before.map { it.pkg }.filter { Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(it) }
                 val chunks = pkgs.chunked(25)
                 var step = 0
                 // `pm trim-caches` cannot pick apps, so it only runs when every app is selected (extra safety net on top of the per-app clean)
@@ -107,7 +107,7 @@ object CacheCleaner {
         val list = pkgs.joinToString(" ")
         val inner = if (internal) """
             for d in /data/data/${'$'}p /data/user/0/${'$'}p /data/user_de/0/${'$'}p; do
-              for s in cache code_cache; do rm -rf "${'$'}d/${'$'}s"/* "${'$'}d/${'$'}s"/.[!.]* 2>/dev/null; done
+              for s in cache code_cache; do [ -L "${'$'}d/${'$'}s" ] || rm -rf "${'$'}d/${'$'}s"/* "${'$'}d/${'$'}s"/.[!.]* 2>/dev/null; done
             done
         """.trimIndent() else ""
         return """
@@ -115,7 +115,7 @@ object CacheCleaner {
               cmd package clear --cache-only ${'$'}p >/dev/null 2>&1 || pm clear --cache-only ${'$'}p >/dev/null 2>&1
               $inner
               for r in /sdcard/Android/data /storage/emulated/0/Android/data; do
-                rm -rf "${'$'}r/${'$'}p/cache"/* "${'$'}r/${'$'}p/cache"/.[!.]* 2>/dev/null
+                [ -L "${'$'}r/${'$'}p/cache" ] || rm -rf "${'$'}r/${'$'}p/cache"/* "${'$'}r/${'$'}p/cache"/.[!.]* 2>/dev/null
               done
             done; true
         """.trimIndent()

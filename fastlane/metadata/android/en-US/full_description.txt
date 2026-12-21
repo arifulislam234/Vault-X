@@ -1,22 +1,21 @@
 <b>Vault X – Your Files. Your Cloud. Your Control.</b>
 
-A file manager that also works as your own cloud: back up to Telegram, share files with a private link, and keep everything under your control. No Google Play services needed.
+An all-in-one file manager: browse and organise everything on your phone, manage APKs, share files with a private link, use Google Drive and FTP, and keep secrets in an encrypted vault. No Google Play services needed.
 
 <b>File manager</b>
 • Browse internal storage and SD/USB, list or grid view, sort, search, hidden files, multi-select, copy, cut, paste, rename and properties
+• Five complete UI styles (Main, Purple Dark, Cyan Pro, Dual-Pane, Marin) with light, dark and AMOLED modes
 • Recycle bin with restore and auto-clean
 • Create and extract ZIP, 7Z, TAR and GZ archives, and browse inside ZIP files
 • Image viewer, video and music player (background playback), PDF viewer and a text/code editor
 • Storage analyzer and cache cleaner (Root or Shizuku)
 • AES-256 encrypted vault and app lock (biometric/PIN)
 
-<b>Telegram cloud</b>
-• Upload to one or many Telegram channels, groups or Saved Messages (Bot API or TDLib, up to 2 GB per file)
-• Upload queue with pause, resume, retry, speed and time left
-• Scheduled auto backup of chosen folders, with de-duplication
-• Optional encrypted upload (AES-256-GCM) with your own key
-• Restore single files, folders or everything, even with the app closed
-• Database backup that is pinned in your channel
+<b>APK manager</b>
+• Install, uninstall, extract and share APKs, with full app details and permissions
+• Clone an app under a new package name, sign APKs (V1/V2/V3), downgrade an installed app
+• Merge split bundles (.apks/.apkm/.xapk) into one APK, or install them directly
+• Browse inside an APK: files, sizes, text and image preview, decoded AndroidManifest.xml
 
 <b>Sharing</b>
 • Share any file or folder with a temporary link
@@ -25,7 +24,8 @@ A file manager that also works as your own cloud: back up to Telegram, share fil
 
 <b>More</b>
 • Google Drive browser with several accounts (bring your own OAuth client)
-• Built-in FTP server
+• Built-in FTP server for access from your computer on the same network
+• PDF tools and a media compressor
 • Material You design with Liquid Glass look, light, dark and AMOLED themes
 
 Vault X is free software (GPL v3), has no ads and no tracking.

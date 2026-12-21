@@ -163,11 +163,13 @@ object ApkCloneSign {
     private fun signingKey(ctx: Context): Pair<PrivateKey, X509Certificate> {
         val ksFile = File(ctx.filesDir, "vaultx-signing.p12")
         val prefs = ctx.getSharedPreferences("vaultx_signing", Context.MODE_PRIVATE)
-        var password = prefs.getString("pw", null)
+        var password = prefs.getString("pw", null)?.let {
+            runCatching { com.dparadox.vaultx.security.Crypto.decryptString(it) }.getOrDefault(it)
+        }
         if (password == null) {
             val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
             password = bytes.joinToString("") { "%02x".format(it) }
-            prefs.edit().putString("pw", password).apply()
+            prefs.edit().putString("pw", com.dparadox.vaultx.security.Crypto.encryptString(password)).commit()
         }
         if (ksFile.isFile) {
             val ks = KeyStore.getInstance("PKCS12")

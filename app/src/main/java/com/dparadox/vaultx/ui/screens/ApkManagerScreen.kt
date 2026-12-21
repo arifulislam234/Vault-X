@@ -307,6 +307,12 @@ fun ApkManagerScreen(nav: NavController) {
                                             DropdownMenuItem(text = { Text("View APK contents") }, onClick = {
                                                 menu = false; nav.navigate("apkcontents/" + com.dparadox.vaultx.ui.Nav.enc(a.file.path))
                                             })
+                                            if (!a.bundle) DropdownMenuItem(text = { Text("Decode / rebuild (APK tools)") }, onClick = {
+                                                menu = false; nav.navigate("apktool/" + com.dparadox.vaultx.ui.Nav.enc(a.file.path))
+                                            })
+                                            if (!a.bundle) DropdownMenuItem(text = { Text("DEX classes / strings") }, onClick = {
+                                                menu = false; nav.navigate("dex/" + com.dparadox.vaultx.ui.Nav.enc(a.file.path))
+                                            })
                                             DropdownMenuItem(text = { Text("Compare with another APK…") }, onClick = {
                                                 menu = false; compareFor = a.file
                                             })

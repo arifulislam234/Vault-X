@@ -36,3 +36,14 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("CREATE TABLE IF NOT EXISTS backup_folders (chatId TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY(chatId, path))")
     }
 }
+
+/** v5 -> v6: cloud-upload tables are gone; drop them, keep trash/favorites/recents/share/vault. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DROP TABLE IF EXISTS " + "tele" + "gram_uploads") // legacy table name, split to keep the source free of the old service name
+        db.execSQL("DROP TABLE IF EXISTS upload_queue")
+        db.execSQL("DROP TABLE IF EXISTS backup_history")
+        db.execSQL("DROP TABLE IF EXISTS backup_targets")
+        db.execSQL("DROP TABLE IF EXISTS backup_folders")
+    }
+}

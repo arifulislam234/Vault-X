@@ -3,7 +3,7 @@
 **Same app but multiple identity.**
 **Your Files. Your Cloud. Your Control.**
 
-Vault X is an all-in-one Android file manager: five complete UI identities, a full APK manager (clone, sign, downgrade, merge, split install), Telegram cloud backup, self-hosted share links, media tools and viewers — in one app. Kotlin, Jetpack Compose, Material 3.
+Vault X is an all-in-one Android file manager: five complete UI identities, a full APK manager (clone, sign, downgrade, merge, split install), self-hosted share links, Google Drive, an FTP server, an encrypted vault, media tools and viewers — in one app. Kotlin, Jetpack Compose, Material 3.
 
 Package `com.dparadox.vaultx` · minSdk 26 (Android 8.0) · compile/targetSdk 34 · current source version **0.4.3 (versionCode 37)**
 
@@ -57,16 +57,11 @@ Installed apps and APK files on storage, with icons, versions and sizes. Everyth
 
 Vault X registers itself as an installer for `.apk` / `.apks` / `.apkm` / `.xapk` files opened from other apps. Tap an APK in any file manager and **VaultX Installer** appears in the chooser, showing the app icon, name, version (vs the installed one) and size, with Install (Shizuku), system installer, Downgrade (when the APK is older), Merge (for bundles), Clone and View contents.
 
-## Cloud & sharing
+## Sharing & network
 
-- **Telegram cloud** — Bot API **or TDLib** (your own account). Upload + Restore, upload queue with pause/resume/retry, folder structure kept, several channels at once, big files uploaded in parts, scheduled auto-backup with de-dup (optionally only while charging), upload history, optional AES-256-GCM encrypted upload (`.vxenc`)
-- **Cloud Media** — every folder with photos, videos or audio; tick whole folders and channels (or Saved Messages), upload once or auto-upload new files
-- **Cloud Stream** — videos in your channels (or a pasted t.me link) play in the browser straight from Telegram, no download; share the stream link with other devices on the same Wi-Fi
 - **Share links** — per-link server: password or username + password, expiry, folder browser with search, range downloads, wrong-password kill, access logs, pause/resume; LAN URL plus a public tunnel (your own Cloudflare domain, Cloudflare quick tunnel, SSH fallback)
 - **Google Drive** — Drive browser with your own OAuth client, no Google Play services needed; multiple accounts, upload/download, trash
 - **FTP server** — browse and transfer files from a computer on the same network
-
-Files uploaded in one Telegram mode can only be downloaded in the same mode (file IDs differ). Vault X intentionally has upload + Restore only — there is no dedicated Telegram download feature.
 
 ## Tools & viewers
 
@@ -82,7 +77,7 @@ Files uploaded in one Telegram mode can only be downloaded in the same mode (fil
 ## Safety & housekeeping
 
 - **App lock** — biometric / device PIN lock for the whole app
-- **Database backup** — export / import the app database, reset it, or back it up to Telegram (uploaded and pinned) and restore from the pinned backup
+- **Database backup** — export / import the app database to a file you choose, or reset it
 - **Updates** — Settings → App updates: GitHub repository link, automatic check, newer releases list
 - **Crash report** — after a crash, the next launch shows the stack trace with a Copy button; secrets (tokens, passwords, keys) are redacted from logs
 - Haptic feedback, exit confirmation, share/tunnel console with live server logs, built-in Help & guides and Privacy policy
@@ -97,8 +92,8 @@ Vault X asks only for what its features need, and the powerful ones are optional
 | Install / delete packages | Installing APKs and uninstalling apps from APK Manager |
 | Query all packages | Listing installed apps in APK Manager and detecting Shizuku forks |
 | Usage access | Per-app cache sizes in the cache cleaner |
-| Notifications, foreground service, wake lock, battery-optimization exemption | Uploads, backups, compression, share/FTP/stream servers and music keep running in the background |
-| Internet, network/Wi-Fi state | Telegram, Drive, share links, tunnels, update check |
+| Notifications, foreground service, wake lock, battery-optimization exemption | Compression, share/FTP servers and music keep running in the background |
+| Internet, network/Wi-Fi state | Google Drive, share links, tunnels, FTP, update check |
 | Biometric | App lock |
 | Vibrate | Haptic feedback |
 
@@ -107,14 +102,13 @@ Root and Shizuku are **optional**: without them everything works except system-f
 ## Build & run
 
 1. Open this folder in **Android Studio Koala (2024.1.1) or newer**.
-2. Let Gradle sync. It downloads automatically: Gradle 8.7, the Android SDK pieces Studio asks for, all libraries, **TDLib** from JitPack, and **cloudflared** (ARM64) via the `fetchCloudflared` Gradle task.
+2. Let Gradle sync. It downloads automatically: Gradle 8.7, the Android SDK pieces Studio asks for, all libraries, and **cloudflared** (ARM64) via the `fetchCloudflared` Gradle task.
 3. Press Run. On first launch grant **All files access**.
 
 Command line: `./gradlew assembleDebug` (wrapper included).
 
 Things that still need you:
 
-- **Telegram API ID + API hash** for TDLib mode: free, from https://my.telegram.org → *API development tools*. Type them once in the app (Settings → Telegram → TDLib), then log in with your phone number/code. No API ID is needed in Bot API mode, only a bot token.
 - **Google Drive** needs your own OAuth client of type "Desktop app" (steps are shown in the app).
 
 ## Signed release build
@@ -133,7 +127,7 @@ Alternatively keep the same values in a `keystore.properties` file at the projec
 
 ## Credits
 
-Built by **D.Paradox**. Key open-source libraries: Jetpack Compose / Material 3, Media3, Room, Coil, Ktor, OkHttp, PdfBox-Android, ARSCLib (APK manifest/resources rewrite), AOSP apksig (V1/V2/V3 signing), Bouncy Castle, Apache Commons Compress, Shizuku API, TDLib, cloudflared.
+Built by **D.Paradox**. Key open-source libraries: Jetpack Compose / Material 3, Media3, Room, Coil, Ktor, OkHttp, PdfBox-Android, ARSCLib (APK manifest/resources rewrite), AOSP apksig (V1/V2/V3 signing), Bouncy Castle, Apache Commons Compress, Shizuku API, cloudflared.
 
 ## License
 

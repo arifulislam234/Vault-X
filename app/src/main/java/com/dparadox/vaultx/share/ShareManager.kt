@@ -80,7 +80,9 @@ class ShareManager(
 
     private fun log(id: String, ip: String, ua: String, event: String, detail: String) {
         scope.launch(Dispatchers.IO) {
-            runCatching { db.logDao().insert(AccessLog(linkId = id, ip = ip, userAgent = ua, event = event, detail = SecretRedactor.redact(detail), at = System.currentTimeMillis())) }
+            runCatching { db.logDao().insert(AccessLog(linkId = id, ip = ip.replace(Regex("[\\r\\n]"), " ").take(64),
+                        userAgent = ua.replace(Regex("[\\r\\n]"), " ").take(300), event = event,
+                        detail = SecretRedactor.redact(detail).replace(Regex("[\\r\\n]"), " ").take(500), at = System.currentTimeMillis())) }
         }
     }
 
@@ -91,6 +93,7 @@ class ShareManager(
                 val roots = paths.map { File(it) }.filter { it.exists() }.distinctBy { it.name }
                 require(roots.isNotEmpty()) { "Nothing to share" }
                 require(username.isNullOrBlank() || !password.isNullOrBlank()) { "A password is required when a username is set" }
+                require(minutes in 1..10_080) { "Link lifetime must be between 1 minute and 7 days" }
                 val id = UUID.randomUUID().toString().take(8)
                 val port = freePort()
                 val s = LinkState(id, roots, username?.trim()?.takeIf { it.isNotEmpty() }, password?.takeIf { it.isNotBlank() }, System.currentTimeMillis() + minutes * 60_000L, port)

@@ -1,1 +1,0 @@
-File manager with APK tools, Google Drive, FTP and private link sharing

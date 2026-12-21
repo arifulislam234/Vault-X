@@ -38,7 +38,11 @@ class TrashRepo(private val dao: TrashDao, private val settings: Settings) {
     }
 
     suspend fun deleteForever(i: TrashItem) = withContext(Dispatchers.IO) {
-        File(i.trashPath).deleteRecursively(); dao.delete(i)
+        // Only ever delete inside the trash folder, whatever the database row says.
+        val t = File(i.trashPath)
+        val root = dir().canonicalPath; val c = t.canonicalPath
+        if (c.startsWith(root + File.separator)) t.deleteRecursively()
+        dao.delete(i)
     }
 
     suspend fun empty() { dao.list().forEach { deleteForever(it) } }

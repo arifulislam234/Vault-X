@@ -51,6 +51,8 @@ object ZipTools {
     fun extractSelected(zip: File, selected: Collection<String>, dest: File): Int {
         dest.mkdirs()
         var count = 0
+        var written = 0L
+        val cap = dest.usableSpace.coerceAtLeast(0L)
         val tops = selected.associateWith { sel -> FileOps.unique(dest, sel.substringAfterLast('/')).name }
         ZipFile(zip).use { z ->
             for (e in z.entries().toList()) {
@@ -60,8 +62,19 @@ object ZipTools {
                 val newRel = tops[sel]!! + rel.removePrefix(sel.substringAfterLast('/'))
                 val t = safe(dest, newRel)
                 if (e.isDirectory) t.mkdirs() else {
+                    require(count < 20_000) { "Archive has too many entries" }
                     t.parentFile?.mkdirs()
-                    z.getInputStream(e).use { i -> t.outputStream().use { o -> i.copyTo(o) } }
+                    z.getInputStream(e).use { i ->
+                        t.outputStream().use { o ->
+                            val buf = ByteArray(65536)
+                            while (true) {
+                                val r = i.read(buf); if (r < 0) break
+                                written += r
+                                require(written <= cap) { "Archive expands beyond the free space on this device" }
+                                o.write(buf, 0, r)
+                            }
+                        }
+                    }
                     count++
                 }
             }

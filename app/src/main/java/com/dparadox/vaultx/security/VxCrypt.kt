@@ -159,11 +159,11 @@ object VxCrypt {
 
 /**
  * The key file the user keeps ("keystore", .vxkey): the 256-bit data key, locked with a password
- * (PBKDF2-HMAC-SHA256, 200 000 rounds, then AES-256-GCM). Without the password the file is useless.
+ * (PBKDF2-HMAC-SHA256, 600 000 rounds, then AES-256-GCM). Without the password the file is useless.
  */
 object KeystoreFile {
     const val EXT = ".vxkey"
-    private const val ITER = 200_000
+    private const val ITER = 600_000
     private val rng = SecureRandom()
 
     class Opened(val key: ByteArray, val kid: String)
@@ -204,7 +204,12 @@ object KeystoreFile {
         val kid = j.optString("kid")
         val key = try {
             val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, derive(password, unb64(j.getString("salt")), j.optInt("iter", ITER)), GCMParameterSpec(128, unb64(j.getString("iv"))))
+            val iter = j.optInt("iter", ITER)
+            // A crafted keystore must not make the phone grind for hours (or weaken the KDF).
+            require(iter in 50_000..2_000_000) { "bad iter" }
+            val salt = unb64(j.getString("salt")); val iv = unb64(j.getString("iv"))
+            require(salt.size in 16..64 && iv.size == 12) { "bad salt/iv" }
+            c.init(Cipher.DECRYPT_MODE, derive(password, salt, iter), GCMParameterSpec(128, iv))
             c.updateAAD(kid.toByteArray(Charsets.US_ASCII))
             c.doFinal(unb64(j.getString("key")))
         } catch (e: AEADBadTagException) {

@@ -23,24 +23,23 @@ import com.dparadox.vaultx.ui.theme.VxSpace
 
 private val privacySections: List<Pair<String, String>> = listOf(
     "Your files stay yours" to
-        "Vault X is a file manager with a Telegram cloud drive. It needs all-files access to show, move, copy, delete, search and back up the files on your device. " +
-        "The app has no server of its own, no account, no ads and no analytics. The developer never receives your files, your Telegram details or your usage.",
+        "Vault X is a file manager with share links, an optional Google Drive browser, an FTP server and an encrypted vault. It needs all-files access to show, move, copy, delete and search the files on your device. " +
+        "The app has no server of its own, no account of its own, no ads and no analytics. The developer never receives your files or your usage.",
     "What leaves your device" to
-        "Only what you choose: files you upload or back up are sent to the Telegram chat you selected, using your own bot token or your own Telegram login (TDLib). " +
-        "Telegram processes them under Telegram's terms and privacy policy. " +
-        "When you create a share link, the selected files are served from your phone through a tunnel service (for example Cloudflare, or an SSH tunnel provider). " +
+        "Only what you choose. When you create a share link, the selected files are served from your phone through a tunnel service (for example Cloudflare, or an SSH tunnel provider). " +
         "Anyone who has the link can open those files until you stop sharing. " +
         "If you connect Google Drive, Vault X talks directly to Google with your own OAuth client; the tokens are stored encrypted on this phone. If you set up your own domain, Vault X calls the Cloudflare API with your API token to publish and remove the link addresses. " +
-        "The FTP server (off by default) makes your files reachable on your local network with the username and password you set, and is not encrypted.",
+        "The FTP server (off by default) makes your files reachable on your local network with the username and password you set, and is not encrypted. " +
+        "If the update check is on, Vault X asks GitHub for the list of Vault X releases; no files or personal data are sent.",
     "What is stored on your device" to
-        "Settings, the Telegram bot token / session, the upload queue and history, favorites, recycle bin entries and vault entries are stored in the app's private storage. " +
+        "Settings, encrypted Google Drive sign-in tokens, share-link settings, favorites, recycle bin entries and vault entries are stored in the app's private storage. " +
         "Secret-vault files are encrypted on the device. If a crash happens, a crash report is saved locally and is only shown to you; it is shared only if you copy and send it yourself. " +
-        "Upload database backups contain file names, local paths and Telegram file ids, and are sent only to your own chat when you ask for it or turn on automatic backup.",
+        "Database backups you export contain file names and local paths, and go only where you save or share the backup file yourself.",
     "Permissions" to
-        "All-files access (manage your storage), network (Telegram, Google Drive, sharing, FTP), notifications (progress, music controls), foreground services (uploads, sharing, music), biometric (optional app lock).",
+        "All-files access (manage your storage), network (Google Drive, sharing, FTP, update check), notifications (progress, music controls), foreground services (sharing, FTP, compression, music), biometric (optional app lock).",
     "Terms of use" to
         "Vault X is provided free of charge, as is, without warranty of any kind. You use it at your own risk. " +
-        "You are responsible for the files you move, delete, upload or share, and for following the law and Telegram's terms. " +
+        "You are responsible for the files you move, delete, upload or share, and for following the law and the terms of any service you connect (for example Google Drive). " +
         "Deleting, moving or backing up files can fail or be interrupted: keep your own copies of anything important. " +
         "If you clear the app's data or uninstall it, the vault keys and the local databases can be lost, and encrypted vault files cannot then be recovered. " +
         "Do not use Vault X to store or share content that is illegal or that you do not have the right to share. " +
@@ -53,7 +52,7 @@ private data class PromiseItem(val icon: ImageVector, val colors: Pair<Color, Co
 
 private val quickPromises = listOf(
     PromiseItem(Icons.Rounded.PhoneAndroid, VxColor.CatDocs, "Your files stay yours", "Vault X reads phone storage only to show and move your files. Nothing is sent to us."),
-    PromiseItem(Icons.AutoMirrored.Rounded.Send, VxColor.CatFolders, "Telegram is your cloud", "Uploads go straight from this phone to the channels you pick, using your own account."),
+    PromiseItem(Icons.AutoMirrored.Rounded.Send, VxColor.CatFolders, "You choose what leaves", "Files leave only through a share link, Drive or FTP connection that you start yourself."),
     PromiseItem(Icons.Rounded.Link, VxColor.CatApks, "Links are served by your phone", "Shared files leave through your tunnel or Wi-Fi. Stop a link and it is gone."),
     PromiseItem(Icons.Rounded.Shield, VxColor.CatVideos, "No ads, no tracking", "No analytics, no ad IDs. Crash logs stay on the device unless you send them.")
 )

@@ -57,6 +57,11 @@ class VaultXDocumentsProvider : DocumentsProvider() {
         val root = rootDir.canonicalPath
         val p = f.canonicalPath
         if (p != root && !p.startsWith(root + File.separator)) throw FileNotFoundException("Outside storage: $id")
+        // Never serve other apps' private folders or hidden files, even by a directly guessed document id.
+        val rel = p.removePrefix(root).trimStart('/')
+        if (rel == "Android/data" || rel.startsWith("Android/data/") || rel == "Android/obb" || rel.startsWith("Android/obb/") ||
+            rel.split('/').any { it.startsWith(".") && it.length > 1 }
+        ) throw FileNotFoundException("Not shared: $id")
         if (!f.exists()) throw FileNotFoundException("Missing: $id")
         return f
     }

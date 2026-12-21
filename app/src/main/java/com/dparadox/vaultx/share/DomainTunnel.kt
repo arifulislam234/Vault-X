@@ -20,6 +20,8 @@ data class DomainConfig(val domain: String, val tunnelToken: String, val apiToke
     /** DNS target for the wildcard record: CNAME  *  →  this. */
     val cnameTarget: String get() = "$tunnelId.cfargotunnel.com"
 
+    override fun toString() = "DomainConfig(domain=$domain, accountId=$accountId, tunnelId=$tunnelId, tokens=[redacted])"
+
     companion object {
         /** Finds the token in pasted text (a bare token, or the whole "cloudflared ... run --token eyJ..." command). */
         fun extractToken(text: String): String? = Regex("eyJ[A-Za-z0-9+/=_-]{20,}").find(text)?.value
@@ -34,7 +36,10 @@ data class DomainConfig(val domain: String, val tunnelToken: String, val apiToke
                 ?: runCatching { String(Base64.decode(token, Base64.URL_SAFE), Charsets.UTF_8) }.getOrNull() ?: return null
             val j = runCatching { JSONObject(raw) }.getOrNull() ?: return null
             val a = j.optString("a"); val t = j.optString("t")
-            return if (a.isNotEmpty() && t.isNotEmpty()) a to t else null
+            // IDs go into an authenticated API path: only accept their real shapes.
+            val okA = Regex("[0-9a-fA-F]{32}").matches(a)
+            val okT = runCatching { java.util.UUID.fromString(t) }.isSuccess
+            return if (okA && okT) a to t else null
         }
 
         fun parse(domainText: String, tokenText: String, apiToken: String): DomainConfig? {

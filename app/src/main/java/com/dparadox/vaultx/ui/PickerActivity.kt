@@ -50,6 +50,7 @@ class PickerActivity : AppCompatActivity() {
         val sl = (application as VaultXApp).sl
         lockEnabled = runBlocking { sl.settings.appLock.first() }
         locked = lockEnabled
+        if (lockEnabled) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         lifecycleScope.launch { sl.settings.privMode.collect { com.dparadox.vaultx.data.files.PrivilegedAccess.mode = it } }
 
         val multiple = intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
@@ -85,7 +86,13 @@ class PickerActivity : AppCompatActivity() {
     private fun cancelPick() { setResult(RESULT_CANCELED); finish() }
 
     private fun deliver(files: List<File>, multiple: Boolean) {
-        val picked = if (multiple) files.take(500) else files.take(1)
+        // Never hand another app a URI into Vault X's own private storage (tokens, vault keys).
+        val privateRoot = filesDir.parentFile?.canonicalPath
+        val picked = (if (multiple) files.take(500) else files.take(1)).filter { f ->
+            val c = runCatching { f.canonicalPath }.getOrDefault(f.path)
+            (privateRoot == null || (c != privateRoot && !c.startsWith(privateRoot + "/"))) &&
+                !c.startsWith("/data/data/") && !c.startsWith("/data/user/")
+        }
         val uris = runCatching { picked.map { FileProvider.getUriForFile(this, "$packageName.fileprovider", it) } }.getOrNull()
         if (uris.isNullOrEmpty()) {
             Toast.makeText(this, "Could not share this file", Toast.LENGTH_SHORT).show()

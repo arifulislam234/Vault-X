@@ -80,7 +80,7 @@ fun CacheCleanerScreen(nav: NavController) {
                 is CacheState.Ready -> ReadyView(
                     s = s,
                     canClean = priv != "off",
-                    onClean = { picked -> CacheCleaner.clean(ctx, sl.transfers.state.value.active, picked) }
+                    onClean = { picked -> CacheCleaner.clean(ctx, false, picked) }
                 )
                 is CacheState.Done -> {
                     Summary(

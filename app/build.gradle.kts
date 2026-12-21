@@ -15,8 +15,6 @@ android {
         targetSdk = 34
         versionCode = 37
         versionName = "0.4.3"
-        // TDLib ships ~20 MB of native code per CPU type; keep only what phones need.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
@@ -48,8 +46,6 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
-        // TDLib AAR may ship newer Kotlin metadata than the compiler
-        freeCompilerArgs += "-Xskip-metadata-version-check"
     }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
@@ -124,11 +120,8 @@ dependencies {
     implementation("io.ktor:ktor-server-partial-content:2.3.12")
     implementation("org.slf4j:slf4j-nop:2.0.13")
 
-    // TDLib 1.8.61 prebuilt for Android (JitPack). Same artifact as Paradox Uploader, which is known to work.
-    implementation("com.github.fazilus:tdlib-android:1.8.61")
-
     // Pure-JVM SSH client used for the localhost.run tunnel fallback (no native binary, uses Android DNS)
-    implementation("com.github.mwiede:jsch:0.2.+")
+    implementation("com.github.mwiede:jsch:0.2.20")
 
     // Shizuku: optional system file access (Android/data) without root
     implementation("dev.rikka.shizuku:api:13.1.5")
@@ -175,9 +168,9 @@ abstract class FetchCloudflaredTask : DefaultTask() {
         val out = File(dir, "libcloudflared.so")
         val tmp = File(dir, "libcloudflared.so.tmp")
         try {
-            val url = URL("https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64")
+            val url = URL("https://github.com/cloudflare/cloudflared/releases/download/2024.12.2/cloudflared-linux-arm64")
             url.openStream().use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
-            tmp.renameTo(out)
+            check(tmp.length() > 1_000_000 && tmp.renameTo(out)) { "cloudflared download looks wrong" }
             println("cloudflared downloaded: ${out.length() / 1024} KB")
         } catch (e: Exception) {
             tmp.delete()

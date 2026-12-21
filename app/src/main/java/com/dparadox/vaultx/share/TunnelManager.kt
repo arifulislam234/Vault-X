@@ -114,8 +114,9 @@ class TunnelManager(private val ctx: Context) {
                     val args = mutableListOf(bin.path, "tunnel", "--no-autoupdate")
                     if (protocol == "http2" || protocol == "quic") { args.add("--protocol"); args.add(protocol) }
                     args.addAll(edgeArgs())
-                    args.addAll(listOf("run", "--token", token))
+                    args.add("run")
                     val pb = ProcessBuilder(args).redirectErrorStream(true)
+                    pb.environment()["TUNNEL_TOKEN"] = token // not in argv / /proc cmdline
                     pb.environment()["HOME"] = ctx.filesDir.path
                     pb.environment()["TMPDIR"] = ctx.cacheDir.path
                     val p = pb.start()

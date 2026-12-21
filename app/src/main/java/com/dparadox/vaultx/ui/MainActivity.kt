@@ -56,6 +56,7 @@ class MainActivity : AppCompatActivity() {
         val sl = (application as VaultXApp).sl
         lockEnabled = runBlocking { sl.settings.appLock.first() }
         locked = lockEnabled
+        if (lockEnabled) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         lifecycleScope.launch { sl.settings.privMode.collect { com.dparadox.vaultx.data.files.PrivilegedAccess.mode = it } }
         lifecycleScope.launch { sl.settings.appLock.collect { lockEnabled = it; if (!it) locked = false } }
 

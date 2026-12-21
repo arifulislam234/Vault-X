@@ -55,7 +55,7 @@ fun ConsoleScreen(nav: NavController, main: MainViewModel) {
     fun run(command: String) {
         proc?.destroy(); url = null
         cmd = command
-        lines.add("$ $command")
+        lines.add("$ " + com.dparadox.vaultx.security.SecretRedactor.redact(command))
         val cfPath = cf?.path ?: "/nonexistent/cloudflared"
         scope.launch(Dispatchers.IO) {
             try {
@@ -69,7 +69,7 @@ fun ConsoleScreen(nav: NavController, main: MainViewModel) {
                     // Snapshot state must only be touched on the main thread.
                     scope.launch(Dispatchers.Main) {
                         urlRegex.find(l)?.let { url = it.value }
-                        lines.add(l)
+                        lines.add(com.dparadox.vaultx.security.SecretRedactor.redact(l))
                         if (lines.size > 2000 && lines.isNotEmpty()) lines.removeAt(0)
                     }
                 }
@@ -81,7 +81,7 @@ fun ConsoleScreen(nav: NavController, main: MainViewModel) {
         }
     }
 
-    val p = port.ifBlank { "8080" }
+    val p = (port.toIntOrNull()?.takeIf { it in 1..65535 } ?: 8080).toString()
     fun warnIfClosed(portNum: Int) {
         scope.launch(Dispatchers.IO) {
             val open = try { java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", portNum), 500); true } } catch (e: Exception) { false }

@@ -77,7 +77,20 @@ class FtpServer(
     }.getOrDefault(false)
 
     private inner class Session(private val ctl: Socket) {
-        private val input = java.io.BufferedReader(InputStreamReader(ctl.getInputStream(), Charsets.UTF_8))
+        private val rawInput = ctl.getInputStream()
+
+        /** Reads one command line with a hard cap, so a client cannot exhaust memory before logging in. */
+        private fun readLineLimited(): String? {
+            val buf = java.io.ByteArrayOutputStream()
+            while (true) {
+                val b = rawInput.read()
+                if (b < 0) return if (buf.size() == 0) null else buf.toString(Charsets.UTF_8.name())
+                if (b == '\n'.code) break
+                if (buf.size() >= 8192) throw IOException("Command line too long")
+                if (b != '\r'.code) buf.write(b)
+            }
+            return buf.toString(Charsets.UTF_8.name())
+        }
         private val output = ctl.getOutputStream()
         private var cwd = "/"
         private var userOk = false
@@ -97,7 +110,7 @@ class FtpServer(
                 ctl.soTimeout = 300_000
                 reply(220, "Vault X FTP server ready")
                 while (true) {
-                    val line = input.readLine() ?: break
+                    val line = readLineLimited() ?: break
                     if (line.isBlank()) continue
                     val sp = line.indexOf(' ')
                     val cmd = (if (sp < 0) line else line.substring(0, sp)).uppercase(Locale.ROOT)
@@ -131,6 +144,7 @@ class FtpServer(
 
         private fun resolve(arg: String): File? {
             val s = segs(arg)
+            if (!showHidden && s.any { it.startsWith(".") }) return null
             val f = if (s.isEmpty()) root else File(root, s.joinToString("/"))
             return if (isInside(f)) f else null
         }
@@ -187,13 +201,13 @@ class FtpServer(
         private fun listLine(cmd: String, f: File, recent: SimpleDateFormat, old: SimpleDateFormat, utc: SimpleDateFormat): String {
             val dir = f.isDirectory
             return when (cmd) {
-                "NLST" -> f.name
-                "MLSD" -> "type=${if (dir) "dir" else "file"};size=${if (dir) 0 else f.length()};modify=${utc.format(Date(f.lastModified()))}; ${f.name}"
+                "NLST" -> f.name.replace(Regex("[\r\n]"), " ")
+                "MLSD" -> "type=${if (dir) "dir" else "file"};size=${if (dir) 0 else f.length()};modify=${utc.format(Date(f.lastModified()))}; ${f.name.replace(Regex("[\r\n]"), " ")}"
                 else -> {
                     val mod = f.lastModified()
                     val date = if (System.currentTimeMillis() - mod < 180L * 86_400_000L) recent.format(Date(mod)) else old.format(Date(mod))
                     val perm = if (dir) "drwxr-xr-x" else "-rw-r--r--"
-                    "$perm 1 vaultx vaultx ${if (dir) 4096 else f.length()} $date ${f.name}"
+                    "$perm 1 vaultx vaultx ${if (dir) 4096 else f.length()} $date ${f.name.replace(Regex("[\r\n]"), " ")}"
                 }
             }
         }
@@ -279,7 +293,7 @@ class FtpServer(
                 }
                 "REST" -> {
                     val n = arg.toLongOrNull()
-                    if (n == null || n < 0) reply(501, "Bad offset") else { rest = n; reply(350, "Restarting at $n") }
+                    if (n == null || n < 0 || n > 16L * 1024 * 1024 * 1024) reply(501, "Bad offset") else { rest = n; reply(350, "Restarting at $n") }
                 }
                 "RETR" -> {
                     val f = resolve(arg)
@@ -299,13 +313,24 @@ class FtpServer(
                     if (f == null || f.isDirectory || f.parentFile?.isDirectory != true) { reply(553, "Cannot store this file"); return true }
                     val skip = rest; rest = 0
                     withData { d ->
+                        // Counting copy with a free-space cap, so an upload cannot fill the device.
+                        val cap = (f.parentFile?.usableSpace ?: 0L).coerceAtLeast(0L)
+                        fun pump(out: java.io.OutputStream) {
+                            val input = d.getInputStream(); val buf = ByteArray(64 * 1024); var total = 0L
+                            while (true) {
+                                val r = input.read(buf); if (r < 0) break
+                                total += r
+                                if (total > cap) throw IOException("Not enough free space")
+                                out.write(buf, 0, r)
+                            }
+                        }
                         if (cmd == "STOR" && skip > 0) {
                             RandomAccessFile(f, "rw").use { raf ->
                                 raf.seek(skip)
-                                d.getInputStream().copyTo(Channels.newOutputStream(raf.channel), 64 * 1024)
+                                pump(Channels.newOutputStream(raf.channel))
                             }
                         } else {
-                            FileOutputStream(f, cmd == "APPE").use { o -> d.getInputStream().copyTo(o, 64 * 1024) }
+                            FileOutputStream(f, cmd == "APPE").use { o -> pump(o) }
                         }
                     }
                 }

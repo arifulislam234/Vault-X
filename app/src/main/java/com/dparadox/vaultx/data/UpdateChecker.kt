@@ -19,7 +19,7 @@ object UpdateChecker {
     private const val API = "https://api.github.com/repos/paradox1905006/Vault-X/releases?per_page=100"
 
     /** "V0.1.20" / "v0.1.20-beta" / "0.1.20" → [0, 1, 20]. */
-    fun parseVersion(s: String): List<Int> = Regex("\\d+").findAll(s).mapNotNull { it.value.toIntOrNull() }.toList()
+    fun parseVersion(s: String): List<Int> = Regex("\\d+").findAll(s.substringBefore("-")).mapNotNull { it.value.toIntOrNull() }.take(3).toList()
 
     /** > 0 when [a] is newer than [b]. Missing parts count as 0 (so 0.1 == 0.1.0). */
     fun compare(a: List<Int>, b: List<Int>): Int {
@@ -41,7 +41,7 @@ object UpdateChecker {
                 val out = ArrayList<ReleaseInfo>()
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    if (o.optBoolean("draft")) continue
+                    if (o.optBoolean("draft") || o.optBoolean("prerelease")) continue
                     val tag = o.optString("tag_name")
                     val v = parseVersion(tag)
                     if (v.isEmpty()) continue
@@ -51,10 +51,14 @@ object UpdateChecker {
                     if (assets != null) {
                         val apks = (0 until assets.length()).map { assets.getJSONObject(it) }.filter { it.optString("name").endsWith(".apk", true) }
                         val pick = apks.firstOrNull { !it.optString("name").contains("debug", true) } ?: apks.firstOrNull()
-                        if (pick != null) { apk = pick.optString("browser_download_url"); size = pick.optLong("size") }
+                        if (pick != null) {
+                            // Only ever hand the browser a GitHub HTTPS link from the API answer.
+                            apk = pick.optString("browser_download_url").takeIf { it.startsWith("https://github.com/") }
+                            size = pick.optLong("size")
+                        }
                     }
                     out += ReleaseInfo(tag, v, o.optString("name").ifBlank { tag }, o.optString("body").trim(),
-                        o.optString("published_at").take(10), o.optString("html_url").ifBlank { RELEASES_URL }, apk, size)
+                        o.optString("published_at").take(10), o.optString("html_url").takeIf { it.startsWith("https://github.com/") } ?: RELEASES_URL, apk, size)
                 }
                 out
             }

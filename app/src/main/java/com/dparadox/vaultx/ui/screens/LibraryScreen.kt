@@ -155,7 +155,6 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
     var openFolder by rememberSaveable(key) { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var uploadPick by remember { mutableStateOf<List<File>?>(null) }
     val selecting = selected.isNotEmpty()
     val picker = LocalPicker.current   // set when another app asked for a file
 
@@ -241,7 +240,6 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
                     onCut = { transfer = true to sel },
                     onDelete = { confirmDelete = true },
                     onShareLink = { main.shareDraft = sel.map { it.path }; selected = emptySet(); nav.navigate("newlink") },
-                    onUpload = { uploadPick = sel },
                     onCompress = { compressing = sel },
                     onRename = { renameFile = it },
                     onInfo = { infoFile = it },
@@ -261,7 +259,8 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
                     onSignApk = { signApkFile = it },
                     onDowngradeApk = { downgradeApkFile = it },
                     onMergeApk = { mergeApkFile = it },
-                    onViewApkContents = { nav.navigate("apkcontents/" + com.dparadox.vaultx.ui.Nav.enc(it.path)) }
+                    onViewApkContents = { nav.navigate("apkcontents/" + com.dparadox.vaultx.ui.Nav.enc(it.path)) },
+                    onHexView = { nav.navigate("hex/" + com.dparadox.vaultx.ui.Nav.enc(it.path)) }
                 ),
                 Modifier.navigationBarsPadding().padding(12.dp)
             )
@@ -288,13 +287,6 @@ fun LibraryScreen(key: String, nav: NavController, main: MainViewModel) {
         }
     }
 
-    uploadPick?.let { picked ->
-        UploadTargetDialog(sl, picked.size, onDismiss = { uploadPick = null }) { chats ->
-            scope.launch { com.dparadox.vaultx.work.Uploads.enqueue(ctx, sl, picked, chats) }
-            android.widget.Toast.makeText(ctx, "Queued ${picked.size} item(s) for Telegram", android.widget.Toast.LENGTH_SHORT).show()
-            uploadPick = null; selected = emptySet()
-        }
-    }
     transfer?.let { (isMove, fs) ->
         FolderPickerDialog(fs.firstOrNull()?.parentFile ?: storageRoot, storageRoot, { transfer = null }) { dest ->
             transfer = null

@@ -16,12 +16,12 @@ import androidx.navigation.NavController
 private val sections: List<Pair<String, String>> = listOf(
     "Getting started" to """
 • On first launch allow "All files access" (a file manager needs it) and notifications.
-• Bottom tabs: Files, Cloud (Telegram), Share, Tools (analyzer, recycle bin, media library, vault, app lock, theme) and Settings.
+• Bottom tabs: Files, Cloud (Drive and FTP), Share and Tools (analyzer, recycle bin, media library, APK manager, vault, cache cleaner). Settings opens from the gear on the Files home screen.
 • Optional: Settings → Security → App lock asks for fingerprint / PIN / pattern every time you open the app.
 """,
     "Files" to """
 • The home screen shows storage, quick access (Images, Videos, Audio), categories (APK, Documents and your own shortcuts via Add), favorites and recent files.
-• Tap a folder to open it, long-press an item to select. Select several items to Copy, Cut, Delete, Share link, Upload to Telegram, Compress or use More (Rename, Properties, Favorite, Extract).
+• Tap a folder to open it, long-press an item to select. Select several items to Copy, Cut, Delete, Share link, Compress or use More (Select all, Send via other apps, Rename, Properties, Favorite, Extract).
 • Top bar: search, list/grid view, sort and show hidden files. Use + to create a folder or file, and Paste to place copied items.
 • Thumbnails: photos and videos show a preview, APK files show the app icon, music shows its cover, PDF shows page 1.
 • Delete moves items to the Recycle bin (Settings sets auto-clean). Restore or delete forever from the bin.
@@ -33,18 +33,15 @@ private val sections: List<Pair<String, String>> = listOf(
 • Music: opens a player with cover art; a mini bar above the tabs keeps control while you browse, and music continues in the background (stop it from the bar or the notification).
 • PDF: scroll, night mode, go to page. Text/code: edit, find & replace, save.
 """,
-    "Telegram cloud" to """
-1. Settings → Telegram → choose a mode.
-   – Bot API: needs a bot token from @BotFather. Limits: 50 MB upload, 20 MB download per file.
-   – TDLib: uses your own account, files up to 2 GB. Get an API ID and API hash once from my.telegram.org → API development tools, type them in, tap "Save & start login", then enter your phone number, the code and (if set) your 2-step password.
-2. Choose the destination with "Choose / create" (Settings or the Cloud tab). The list shows channels and groups you own or administer; search them, or create a new channel/group right there (TDLib). With Bot API, add the bot as admin to a channel/group, post a message there, then tap Refresh.
-3. In Files, select items → cloud-upload icon. Folders keep their structure. Watch progress in Cloud → Queue (pause, resume, retry, priority).
-4. Cloud → Files lists everything uploaded; download one file or "Restore all" into Download/VaultX_Restore.
-• Files uploaded in one mode can only be downloaded in the same mode.
+    "Google Drive" to """
+• Drive (Files home screen → Drive, or Tools): sign in through your browser with your own Google OAuth client — the app shows the steps to create one, and no Google Play services are needed.
+• Browse your Drive folders, open and edit files, download them to this phone, upload files from this phone, create folders, rename, and move items to the Drive trash or restore them.
+• Several Google accounts can be connected; switch between them in Drive. Sign-in tokens are stored encrypted on this phone.
 """,
-    "Auto backup" to """
-• Settings → Auto backup: turn it on, pick the interval (daily / weekly / monthly), Wi-Fi only, charging only, and add folders (for example /storage/emulated/0/DCIM).
-• Only new or changed files are uploaded. "Backup now" in Cloud → Backup starts it immediately.
+    "FTP (access from network)" to """
+• Tools → FTP server (Access from network) starts an FTP server on this phone. Connect from a computer or another app on the same Wi-Fi with the address, username and password shown.
+• Options: random password, custom port, show hidden files, and read-only (no upload, delete or rename).
+• FTP is not encrypted: use it only on a network you trust (home Wi-Fi or your own hotspot) and stop the service when you are done.
 """,
     "Share files (public link)" to """
 1. Share tab → New link (or select files in Files and tap the share icon).
@@ -65,13 +62,13 @@ private val sections: List<Pair<String, String>> = listOf(
     "Troubleshooting" to """
 • Screens reset after returning from the background: update to the latest build; the app now restores your tab and folder.
 • Share link works on Wi-Fi but not publicly: look at the status on the link card, or run SSH live in the Tunnel console and copy the log.
-• TDLib says "not logged in": Settings → Telegram → TDLib → finish the login steps.
-• Upload fails with a size error: Bot API limit is 50 MB. Use TDLib mode.
+• Drive sign-in does not finish: check the OAuth client details you entered, then try again — the browser must be allowed to open the vaultx://drive link back into the app.
+• FTP will not connect: both devices must be on the same Wi-Fi (or the phone hotspot), the service must be running, and the port, username and password must match exactly.
 """,
     "About" to """
 Developer: D.Paradox
-Official Telegram channel: t.me/paradoxical_store
-Developer Telegram: t.me/Parad0x1905006
+Source & updates: github.com/paradox1905006/Vault-X
+Vault X is free and open source (GPL-3.0), with no ads and no tracking.
 """
 )
 

@@ -34,7 +34,6 @@ internal class SelectionCallbacks(
     val onCut: () -> Unit,
     val onDelete: () -> Unit,
     val onShareLink: () -> Unit,
-    val onUpload: () -> Unit,
     val onCompress: () -> Unit,
     val onRename: (File) -> Unit,
     val onInfo: (File) -> Unit,
@@ -49,11 +48,12 @@ internal class SelectionCallbacks(
     val onSignApk: ((File) -> Unit)? = null,
     val onDowngradeApk: ((File) -> Unit)? = null,
     val onMergeApk: ((File) -> Unit)? = null,
-    val onViewApkContents: ((File) -> Unit)? = null
+    val onViewApkContents: ((File) -> Unit)? = null,
+    val onHexView: ((File) -> Unit)? = null
 )
 
 /**
- * The floating action bar shown while files or folders are selected: copy, cut, delete, share link, upload and a
+ * The floating action bar shown while files or folders are selected: copy, cut, delete, share link and a
  * "more" menu. Files and Library use this one component, so both always offer the same menu.
  */
 @Composable
@@ -67,7 +67,6 @@ internal fun SelectionActionBar(sel: List<File>, cb: SelectionCallbacks, modifie
             IconButton(cb.onCut) { Icon(Icons.Rounded.ContentCut, "Cut") }
             IconButton(cb.onDelete) { Icon(Icons.Rounded.Delete, "Delete") }
             IconButton(cb.onShareLink) { Icon(Icons.Rounded.Share, "Share link") }
-            IconButton(cb.onUpload) { Icon(Icons.Rounded.CloudUpload, "Upload to Telegram") }
             Box {
                 IconButton({ more = true }) { Icon(Icons.Rounded.MoreVert, "More") }
                 DropdownMenu(more, { more = false }) {
@@ -78,6 +77,7 @@ internal fun SelectionActionBar(sel: List<File>, cb: SelectionCallbacks, modifie
                         DropdownMenuItem(text = { Text("Rename") }, onClick = { more = false; cb.onRename(single) })
                         DropdownMenuItem(text = { Text("Properties") }, onClick = { more = false; cb.onInfo(single) })
                         DropdownMenuItem(text = { Text("Favorite / unfavorite") }, onClick = { more = false; cb.onFavorite(single) })
+                        if (single.isFile) cb.onHexView?.let { hex -> DropdownMenuItem(text = { Text("Hex viewer / editor") }, onClick = { more = false; hex(single) }) }
                         if (FileOps.isArchive(single)) DropdownMenuItem(text = { Text("Extract here") }, onClick = { more = false; cb.onExtractHere(single) })
                         if (FileOps.isArchive(single)) DropdownMenuItem(text = { Text("Extract to…") }, onClick = { more = false; cb.onExtractTo(single) })
                         if (single.isFile && single.extension.equals("apk", true)) {

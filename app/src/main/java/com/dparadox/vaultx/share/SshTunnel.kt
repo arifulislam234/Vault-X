@@ -21,7 +21,10 @@ private class AnonUserInfo : UserInfo, UIKeyboardInteractive {
     override fun getPassword(): String? = ""
     override fun promptPassword(message: String?) = true
     override fun promptPassphrase(message: String?) = false
-    override fun promptYesNo(message: String?) = true
+    // Trust on first use: accept a new host key once (JSch stores it in known_hosts),
+    // but never accept a changed key silently.
+    override fun promptYesNo(message: String?): Boolean =
+        message?.contains("REMOTE HOST IDENTIFICATION HAS CHANGED", ignoreCase = true) != true
     override fun showMessage(message: String?) {}
     override fun promptKeyboardInteractive(
         destination: String?, name: String?, instruction: String?, prompt: Array<out String>?, echo: BooleanArray?
@@ -106,9 +109,11 @@ class SshTunnel(private val scope: CoroutineScope, private val keyDir: File) {
         result: CompletableDeferred<String>, onUrl: (String) -> Unit
     ): Boolean {
         val jsch = JSch()
+        keyDir.mkdirs()
+        runCatching { jsch.setKnownHosts(File(keyDir, "known_hosts").absolutePath) }
         addIdentity(jsch)
         val s = jsch.getSession(p.user, p.host, 22)
-        s.setConfig("StrictHostKeyChecking", "no")
+        s.setConfig("StrictHostKeyChecking", "ask")
         s.setConfig("PreferredAuthentications", "publickey,keyboard-interactive,password")
         s.setConfig("enable_auth_none", "no") // JSch fork option; ignored when unsupported
         s.setUserInfo(AnonUserInfo())

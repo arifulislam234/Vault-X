@@ -114,9 +114,10 @@ fun ToolsScreen(nav: NavController, onOpenSettings: () -> Unit) {
 
             VxSectionLabel("More")
             VxCard(padding = VxSpace.xs) {
+                VxListRow(Icons.Rounded.Compare, "File compare", "Hash, first difference, line diff", tint = VxColor.CatDocs.second, onClick = { nav.navigate("compare") })
                 VxListRow(Icons.Rounded.Terminal, "Share console", "Live server logs", tint = VxColor.CatDownloads.second, onClick = { nav.navigate("console") })
-                VxListRow(Icons.AutoMirrored.Rounded.HelpOutline, "Help & guides", "Set up Telegram and sharing", tint = VxColor.CatAudio.second, onClick = { nav.navigate("help") })
-                VxListRow(Icons.Rounded.Tune, "All settings", "Telegram, domain, storage", tint = VxColor.Primary, onClick = onOpenSettings)
+                VxListRow(Icons.AutoMirrored.Rounded.HelpOutline, "Help & guides", "Set up sharing and cloud tools", tint = VxColor.CatAudio.second, onClick = { nav.navigate("help") })
+                VxListRow(Icons.Rounded.Tune, "All settings", "Domain, sharing, storage", tint = VxColor.Primary, onClick = onOpenSettings)
             }
 
             Spacer(Modifier.height(120.dp))

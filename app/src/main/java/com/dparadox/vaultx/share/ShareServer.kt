@@ -11,6 +11,7 @@ import io.ktor.server.plugins.partialcontent.PartialContent
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import io.ktor.utils.io.readAvailable
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
@@ -28,7 +29,7 @@ class LinkState(
     @Volatile var status = "starting"
     val failed = AtomicInteger(0)
     val traffic = AtomicLong(0)
-    val sessions: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val sessions: MutableMap<String, Long> = ConcurrentHashMap() // token -> expiry millis
     val recentIps = ConcurrentHashMap<String, Long>()
     var server: ApplicationEngine? = null
 }
@@ -38,7 +39,7 @@ object ShareServer {
     private const val COOKIE = "vx_s"
     private const val MAX_FAILS = 3
 
-    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+    private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
     private fun enc(seg: String) = URLEncoder.encode(seg, "UTF-8").replace("+", "%20")
     private fun href(prefix: String, rel: String) = prefix + rel.split('/').joinToString("/") { enc(it) }
 
@@ -288,9 +289,13 @@ object ShareServer {
         )
     }
 
-    private fun ip(call: ApplicationCall) =
-        call.request.header("CF-Connecting-IP") ?: call.request.header("X-Forwarded-For")?.substringBefore(',')?.trim()
-            ?: call.request.origin.remoteHost
+    private fun ip(call: ApplicationCall): String {
+        val remote = call.request.origin.remoteHost
+        // Forwarded headers are only believable from our own tunnel process on loopback.
+        if (remote != "127.0.0.1" && remote != "::1" && remote != "localhost") return remote
+        val fwd = call.request.header("CF-Connecting-IP") ?: call.request.header("X-Forwarded-For")?.substringBefore(',')?.trim()
+        return fwd?.takeIf { it.length <= 45 && it.all { c -> c.isDigit() || c in ".:abcdefABCDEF" } } ?: remote
+    }
 
     private fun eq(a: String, b: String) = java.security.MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
 
@@ -336,9 +341,13 @@ object ShareServer {
                     call.respondText(statusPage("Link paused", "The owner has paused this link. Please try again later."), ContentType.Text.Html, HttpStatusCode.ServiceUnavailable)
                     finish(); return@intercept
                 }
+                call.response.header("X-Content-Type-Options", "nosniff")
+                call.response.header("Referrer-Policy", "no-referrer")
+                call.response.header("X-Frame-Options", "DENY")
+                if (path.startsWith("/f/")) call.response.header("Content-Security-Policy", "sandbox")
                 if (s.password != null && path != "/login") {
                     val c = call.request.cookies[COOKIE]
-                    val cookieOk = c != null && c in s.sessions
+                    val cookieOk = c != null && (s.sessions[c] ?: 0L) > System.currentTimeMillis()
                     if (!cookieOk) {
                         // Browsers use the login form (cookie); wget/curl/players may send HTTP Basic credentials.
                         val basic = basicCreds(call)
@@ -361,13 +370,29 @@ object ShareServer {
                         }
                     }
                 }
-                s.recentIps[ip(call)] = System.currentTimeMillis()
+                if (s.recentIps.size > 256) s.recentIps.entries.removeIf { System.currentTimeMillis() - it.value > 60_000 }
+                if (s.recentIps.size <= 256) s.recentIps[ip(call)] = System.currentTimeMillis()
             }
 
             routing {
                 get("/login") { call.respondText(loginHtml.replace("__NEED_USER__", (s.username != null).toString()), ContentType.Text.Html) }
                 post("/login") {
-                    val raw = call.receiveText()
+                    if ((call.request.contentLength() ?: 0L) > 16_384L) {
+                        call.respondText(loginJson("Request too large", null), ContentType.Application.Json, HttpStatusCode.PayloadTooLarge); return@post
+                    }
+                    // Stream with a hard cap: chunked bodies have no Content-Length to check first.
+                    val ch = call.receiveChannel()
+                    val buf = ByteArray(16_385)
+                    var total = 0
+                    while (total < buf.size) {
+                        val n = ch.readAvailable(buf, total, buf.size - total)
+                        if (n < 0) break
+                        total += n
+                    }
+                    if (total > 16_384) {
+                        call.respondText(loginJson("Request too large", null), ContentType.Application.Json, HttpStatusCode.PayloadTooLarge); return@post
+                    }
+                    val raw = String(buf, 0, total, Charsets.UTF_8)
                     var user = ""; var pw = ""
                     if (raw.trimStart().startsWith("{")) {
                         runCatching { val j = JSONObject(raw); user = j.optString("username"); pw = j.optString("password") }
@@ -377,9 +402,13 @@ object ShareServer {
                     }
                     val cip = ip(call); val ua = call.request.userAgent().orEmpty()
                     if (s.password == null || credsOk(s, user, pw)) {
+                        s.failed.set(0)
                         val tok = UUID.randomUUID().toString()
-                        s.sessions.add(tok)
-                        call.response.cookies.append(COOKIE, tok, path = "/", httpOnly = true)
+                        if (s.sessions.size > 100) s.sessions.entries.removeIf { it.value <= System.currentTimeMillis() }
+                        if (s.sessions.size > 200) s.sessions.clear()
+                        s.sessions[tok] = s.expiresAt
+                        call.response.cookies.append(COOKIE, tok, path = "/", httpOnly = true,
+                            extensions = mapOf("SameSite" to "Lax"))
                         log(cip, ua, "LOGIN_OK", if (s.username != null) "user=${user.take(40)}" else "")
                         call.respondText(loginJson(null, "/"), ContentType.Application.Json)
                     } else {
@@ -405,8 +434,13 @@ object ShareServer {
                         f == null -> call.respondText(statusPage("Not found", "This file or folder does not exist, or is no longer shared."), ContentType.Text.Html, HttpStatusCode.NotFound)
                         f.isFile -> call.respondRedirect(href("/f/", rel))
                         else -> {
-                            val q = call.request.queryParameters["q"].orEmpty()
-                            val entries = if (q.isNotBlank()) f.walkTopDown().filter { it != f && it.name.contains(q, true) }.take(200).toList()
+                            val q = call.request.queryParameters["q"].orEmpty().take(100)
+                            val rootCanon = f.canonicalPath
+                            val entries = if (q.isNotBlank()) f.walkTopDown()
+                                .onEnter { d -> d.canonicalPath == rootCanon || d.canonicalPath.startsWith(rootCanon + File.separator) }
+                                .filter { it != f && it.name.contains(q, true) &&
+                                    (it.canonicalPath == rootCanon || it.canonicalPath.startsWith(rootCanon + File.separator)) }
+                                .take(200).toList()
                             else FileOps.list(f, false, com.dparadox.vaultx.data.files.SortMode.NAME)
                             call.respondText(listing(s, rel, entries, q), ContentType.Text.Html)
                         }
@@ -423,7 +457,8 @@ object ShareServer {
                             log(ip(call), call.request.userAgent().orEmpty(), "DOWNLOAD", rel)
                             s.traffic.addAndGet(f.length())
                         }
-                        if (call.request.queryParameters["dl"] == "1") {
+                        val risky = f.extension.lowercase() in setOf("html", "htm", "xhtml", "svg", "xml", "js", "mjs", "php")
+                        if (call.request.queryParameters["dl"] == "1" || risky) {
                             call.response.header(
                                 HttpHeaders.ContentDisposition,
                                 ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, f.name).toString()

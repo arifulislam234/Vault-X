@@ -16,18 +16,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Backup
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SystemUpdate
-import android.os.Environment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,16 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.dparadox.vaultx.VaultXApp
-import com.dparadox.vaultx.data.db.BackupFolder
 import com.dparadox.vaultx.ui.components.MarinFace
 import com.dparadox.vaultx.ui.components.MarinFaces
 import com.dparadox.vaultx.ui.components.MarinToggle
-import com.dparadox.vaultx.work.BackupScheduler
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -79,15 +70,11 @@ private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) 
 private fun sectionIcon(title: String): Pair<androidx.compose.ui.graphics.vector.ImageVector, Color> = when {
     title.contains("Theme") || title.contains("UI") ->
         Icons.Rounded.Palette to Color(0xFFCDBDFF)
-    title.contains("Telegram") ->
-        Icons.Rounded.Send to Color(0xFF9FD8FF)
     title.contains("domain", true) || title.contains("Share") ->
         Icons.Rounded.Language to Color(0xFF8FE3C0)
-    title.contains("backup", true) || title.contains("Big files") ->
-        Icons.Rounded.Backup to Color(0xFFFFC98F)
     title.contains("Recycle") ->
         Icons.Rounded.Delete to Color(0xFFFFB4AB)
-    title.contains("System") || title.contains("Encrypted") || title.contains("Security") ->
+    title.contains("System") || title.contains("Security") ->
         Icons.Rounded.Shield to Color(0xFFF2B8D8)
     title.contains("picker", true) ->
         Icons.Rounded.FolderOpen to Color(0xFFFFE08F)
@@ -123,60 +110,27 @@ fun SettingsScreen(nav: NavController) {
     val theme by s.theme.collectAsState("system")
     val liquidGlass by s.liquidGlass.collectAsState(true)
     val uiStyleKey by s.uiStyle.collectAsState("main")
-    val wifi by s.wifiOnly.collectAsState(true)
-    val charging by s.chargingOnly.collectAsState(false)
-    val backupOn by s.backupEnabled.collectAsState(false)
-    val interval by s.backupInterval.collectAsState("daily")
-    // Channels that scheduled backup uploads to, and the folders of each one (stored in the upload database).
-    val targets by sl.db.targetDao().all().collectAsState(emptyList())
-    val targetFolders by sl.db.targetDao().allFolders().collectAsState(emptyList())
-    val uploadDelay by s.uploadDelay.collectAsState("off")
     val tunnelProto by s.tunnelProtocol.collectAsState("http2")
-    val splitSize by s.splitSize.collectAsState("auto")
     val savedDomain by s.cfDomain.collectAsState("")
     val savedCfToken by s.cfTunnelToken.collectAsState("")
     val savedCfApi by s.cfApiToken.collectAsState("")
     var domainText by remember(savedDomain) { mutableStateOf(savedDomain) }
     var cfTokenText by remember(savedCfToken) { mutableStateOf(savedCfToken) }
     var cfApiText by remember(savedCfApi) { mutableStateOf(savedCfApi) }
+    val savedCfPath by s.cfPath.collectAsState("")
+    var cf by remember(savedCfPath) { mutableStateOf(savedCfPath) }
     val domainCfg = com.dparadox.vaultx.share.DomainConfig.parse(domainText, cfTokenText, cfApiText)
     val trashDays by s.trashDays.collectAsState(30)
     val lock by s.appLock.collectAsState(false)
 
-    var token by remember { mutableStateOf("") }
-    var chat by remember { mutableStateOf("") }
-    var base by remember { mutableStateOf("") }
-    var cf by remember { mutableStateOf("") }
-    var folderPickerFor by remember { mutableStateOf<String?>(null) }
-    var picker by remember { mutableStateOf(false) }
-    val chatStored by s.tgChat.collectAsState("")
-    val chatName by s.tgChatName.collectAsState("")
-    LaunchedEffect(chatStored) { chat = chatStored }
     fun openUrl(u: String) { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } }
     val versionName = remember { runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull().orEmpty() }
-    var tdId by remember { mutableStateOf("") }
-    var tdHash by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var pass by remember { mutableStateOf("") }
-    val mode by s.tgMode.collectAsState("bot")
-    val tdStep by sl.td.step.collectAsState()
-    val tdErr by sl.td.error.collectAsState()
-    val codeHint by sl.td.codeHint.collectAsState()
-    val nextWay by sl.td.nextCodeWay.collectAsState()
-    LaunchedEffect(Unit) {
-        token = s.tgToken.first(); chat = s.tgChat.first(); base = s.tgBase.first(); cf = s.cfPath.first()
-        tdId = s.tdApiId.first(); tdHash = s.tdApiHash.first()
-    }
-
-    fun reschedule() { scope.launch { BackupScheduler.apply(ctx, s) } }
-
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(onClick = { nav.popBackStack() }) { Icon(Icons.Rounded.ArrowBack, contentDescription = "Back") }
             Column {
                 Text("Settings", style = MaterialTheme.typography.headlineSmall)
-                Text("Telegram, appearance, security and storage", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Appearance, sharing, security and storage", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -242,76 +196,6 @@ fun SettingsScreen(nav: NavController) {
             }
         }
 
-        Section("Telegram") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                FilterChip(mode == "bot", { scope.launch { s.setTgMode("bot") } }, { Text("Bot API") })
-                FilterChip(mode == "tdlib", { scope.launch { s.setTgMode("tdlib") } }, { Text("TDLib (2 GB)") })
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (targets.size > 1) "Upload channels (${targets.size})" else "Upload destination", style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        if (targets.isNotEmpty()) targets.joinToString(", ") { it.title }
-                        else chatName.ifBlank { if (chat.isBlank()) "Saved Messages / not chosen" else chat },
-                        style = MaterialTheme.typography.titleSmall
-                    )
-                }
-                FilledTonalButton({ picker = true }) { Text("Choose / create") }
-            }
-            if (mode == "bot") OutlinedTextField(chat, { chat = it }, label = { Text("Chat ID (optional, or use Choose)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            if (picker) ChatPickerDialog(sl) { picker = false }
-            if (mode == "bot") {
-                Text("Create a bot with @BotFather, add it to your channel/group as admin, paste its token and the chat ID. Limits: 50 MB up / 20 MB down.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(token, { token = it }, label = { Text("Bot token") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(base, { base = it }, label = { Text("Bot API base URL") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    supportingText = { Text("Default: official server. Use your own telegram-bot-api server to lift the limits.") })
-                Button({
-                    scope.launch {
-                        s.setTgToken(token); s.setTgChat(chat); s.setTgBase(base)
-                        sl.telegram.getMe().fold({ Toast.makeText(ctx, "Saved. Bot: @$it", Toast.LENGTH_LONG).show() },
-                            { Toast.makeText(ctx, "Saved, but: ${it.message}", Toast.LENGTH_LONG).show() })
-                    }
-                }) { Text("Save & test") }
-            } else {
-                Text("Uses your own Telegram account (files up to 2 GB). Get API ID and API hash once from my.telegram.org → API development tools.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(tdId, { tdId = it.filter(Char::isDigit) }, label = { Text("API ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(tdHash, { tdHash = it }, label = { Text("API hash") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ scope.launch { s.setTdApiId(tdId); s.setTdApiHash(tdHash); s.setTgChat(chat); sl.td.start() } }) { Text("Save & start login") }
-                    if (tdStep == com.dparadox.vaultx.data.telegram.TdlibClient.Step.READY) OutlinedButton({ sl.td.logout() }) { Text("Log out") }
-                }
-                Text("Status: ${tdStep.name.lowercase().replace('_', ' ')}", style = MaterialTheme.typography.bodySmall)
-                when (tdStep) {
-                    com.dparadox.vaultx.data.telegram.TdlibClient.Step.WAIT_PHONE -> {
-                        OutlinedTextField(phone, { phone = it }, label = { Text("Phone (+8801…)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Button({ sl.td.submitPhone(phone) }) { Text("Send code") }
-                    }
-                    com.dparadox.vaultx.data.telegram.TdlibClient.Step.WAIT_CODE -> {
-                        if (codeHint.isNotBlank()) Text(codeHint, style = MaterialTheme.typography.bodySmall)
-                        OutlinedTextField(code, { code = it.filter(Char::isDigit) }, label = { Text("Login code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button({ sl.td.submitCode(code) }) { Text("Confirm code") }
-                            OutlinedButton({ sl.td.resendCode() }) { Text(if (nextWay.isNotBlank()) "Resend via ${nextWay.substringBefore(" (")}" else "Resend code") }
-                        }
-                    }
-                    com.dparadox.vaultx.data.telegram.TdlibClient.Step.WAIT_PASSWORD -> {
-                        OutlinedTextField(pass, { pass = it }, label = { Text("2-step password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                        Button({ sl.td.submitPassword(pass) }) { Text("Confirm password") }
-                    }
-                    else -> {}
-                }
-                tdErr?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-            }
-        }
-
-        Section("Telegram upload delay") {
-            Text(
-                "Waits between two files so Telegram does not answer with a flood wait. If Telegram still asks for a pause, Vault X waits exactly that long and retries the file.",
-                style = MaterialTheme.typography.bodySmall
-            )
-            DelayPicker(uploadDelay) { v -> scope.launch { s.setUploadDelay(v) } }
-        }
-
         Section("Custom domain (Cloudflare)") {
             Text(
                 "Optional. With a domain on Cloudflare, share links look like https://random.yourdomain.com and stay stable. " +
@@ -350,63 +234,13 @@ fun SettingsScreen(nav: NavController) {
                     if (cfg == null) { Toast.makeText(ctx, "Fill in the domain and both tokens first", Toast.LENGTH_LONG).show() }
                     else scope.launch {
                         val r = runCatching { com.dparadox.vaultx.share.CloudflareApi.tunnelInfo(okhttp3.OkHttpClient(), cfg) }
-                        Toast.makeText(ctx, r.fold({ "Tunnel found: $it" }, { "Check failed: ${it.message}" }), Toast.LENGTH_LONG).show()
+                        Toast.makeText(ctx, r.fold({ "Tunnel found: $it" }, { e -> "Check failed: ${e.message}" }), Toast.LENGTH_LONG).show()
                     }
                 }) { Text("Test") }
                 if (savedDomain.isNotBlank()) {
                     TextButton({
                         scope.launch { s.setCfDomain(""); s.setCfTunnelToken(""); s.setCfApiToken("") }
                     }) { Text("Remove") }
-                }
-            }
-        }
-
-        Section("Big files (split into parts)") {
-            Text(
-                "A file bigger than one Telegram message can carry (50 MB with the normal Bot API, about 2 GB with TDLib or your own Bot API server) is cut into parts " +
-                    "named name.part001of012 and uploaded one by one. If the upload stops, it continues with the next part. Restore joins the parts again. " +
-                    "“auto” uses the largest part possible; smaller parts resume in smaller steps.",
-                style = MaterialTheme.typography.bodySmall
-            )
-            SplitPicker(splitSize) { v -> scope.launch { s.setSplitSize(v) } }
-        }
-
-        Section("Auto backup → Telegram") {
-            SwitchRow("Enable scheduled backup", backupOn) { scope.launch { s.setBackupEnabled(it); reschedule() } }
-            SwitchRow("Wi-Fi only (uploads and backups)", wifi) { scope.launch { s.setWifiOnly(it); reschedule() } }
-            SwitchRow("Only while charging", charging) { scope.launch { s.setChargingOnly(it); reschedule() } }
-            Text("Run backup", style = MaterialTheme.typography.labelLarge)
-            IntervalPicker(interval) { v -> scope.launch { s.setBackupInterval(v); reschedule() } }
-            Text("Channels and their folders", style = MaterialTheme.typography.labelLarge)
-            Text(
-                "Each channel has its own folders. Files from a channel's folders go to that channel only. " +
-                    "Tick more channels in Telegram → Upload destination → Choose / create.",
-                style = MaterialTheme.typography.bodySmall
-            )
-            if (targets.isEmpty()) {
-                Text("No channel selected yet. Tap “Choose / create” in the Telegram section and tick one or more channels.", style = MaterialTheme.typography.bodySmall)
-            }
-            targets.forEach { t ->
-                val fs = targetFolders.filter { it.chatId == t.chatId }.map { it.path }
-                OutlinedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(t.title, style = MaterialTheme.typography.titleSmall)
-                        fs.forEach { f ->
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(f, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                IconButton({ scope.launch { sl.db.targetDao().removeFolder(t.chatId, f); reschedule() } }) { Icon(Icons.Rounded.Close, "Remove") }
-                            }
-                        }
-                        if (fs.isEmpty()) Text("No folders selected yet. Add one or more folders to back up to this channel.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton({ folderPickerFor = t.chatId }) { Icon(Icons.Rounded.CreateNewFolder, null); Spacer(Modifier.width(6.dp)); Text("Add folder") }
-                    }
-                }
-            }
-            folderPickerFor?.let { cid ->
-                val root = Environment.getExternalStorageDirectory()
-                FolderPickerDialog(root, root, { folderPickerFor = null }) { picked ->
-                    folderPickerFor = null
-                    scope.launch { sl.db.targetDao().addFolder(BackupFolder(cid, picked.absolutePath)); reschedule() }
                 }
             }
         }
@@ -493,8 +327,6 @@ fun SettingsScreen(nav: NavController) {
             }
         }
 
-        Section("Encrypted upload") { EncryptedUploadControls(sl) }
-
         Section("File picker for other apps") {
             val da = com.dparadox.vaultx.data.files.DocumentsAccess
             var docsOn by remember { mutableStateOf(da.isEnabled(ctx)) }
@@ -510,7 +342,7 @@ fun SettingsScreen(nav: NavController) {
         Section("Security") {
             SwitchRow("App lock (biometric / device PIN)", lock) { scope.launch { s.setAppLock(it) } }
             OutlinedButton({ nav.navigate("vault") }) { Text("Open secret vault") }
-            Text("Bot token is encrypted with an Android Keystore key. Vault files use AES-256-GCM.", style = MaterialTheme.typography.bodySmall)
+            Text("Vault files use AES-256-GCM.", style = MaterialTheme.typography.bodySmall)
         }
         Section("App updates") { UpdatesControls(sl) }
         Section("Help & about") {
@@ -524,10 +356,6 @@ fun SettingsScreen(nav: NavController) {
                     Text("Developer: D.Paradox")
                 }
             }
-            OutlinedButton({ openUrl("https://t.me/paradoxical_store") }, Modifier.fillMaxWidth()) { Text("Official Telegram channel") }
-            Text("t.me/paradoxical_store", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-            OutlinedButton({ openUrl("https://t.me/Parad0x1905006") }, Modifier.fillMaxWidth()) { Text("Developer on Telegram") }
-            Text("t.me/Parad0x1905006", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
         }
         Spacer(Modifier.height(40.dp))
     }

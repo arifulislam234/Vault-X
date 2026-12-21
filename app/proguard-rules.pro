@@ -14,9 +14,6 @@
 -keep class io.ktor.** { *; }
 -keep class org.apache.commons.compress.** { *; }
 
-# TDLib (JNI calls into these classes by name)
--keep class org.drinkless.tdlib.** { *; }
--keepclassmembers class org.drinkless.tdlib.** { *; }
 
 # Optional deps of commons-compress / others not on Android (added for R8)
 # Please add these rules to your existing keep rules in order to suppress warnings.

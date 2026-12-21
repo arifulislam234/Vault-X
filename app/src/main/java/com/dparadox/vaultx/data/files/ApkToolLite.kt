@@ -94,7 +94,7 @@ data class ApkRebuildReport(
  * - Decode extracts the APK (it is a zip) and writes a readable decoded
  *   AndroidManifest.xml using the existing [ApkContents.decodeManifest] helper.
  *   The original binary manifest is kept beside it as AndroidManifest.binary.xml.
- * - res XML files stay binary, resources.arsc is copied as-is, and classes dex
+ * - res/*.xml files stay binary, resources.arsc is copied as-is, and classes*.dex
  *   are copied as-is by decode; real smali disassembly/assembly lives in
  *   [SmaliTools]. There is no resource recompiling.
  * - Rebuild repacks the folder into an APK (resources.arsc and .so files stored
@@ -543,7 +543,7 @@ object ApkToolLite {
 
     /**
      * Repacks a decoded [folder] into an unsigned APK at [outApk].
-     * resources.arsc and so entries are STORED uncompressed with their data
+     * resources.arsc and *.so entries are STORED uncompressed with their data
      * aligned (4 bytes for resources.arsc, 16 KiB for .so, so they stay
      * mmap-able); everything else is DEFLATED. Old signature entries, the
      * VaultX README and the manifest helper files are not packed; the entry

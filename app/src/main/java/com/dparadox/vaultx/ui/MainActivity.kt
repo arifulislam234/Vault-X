@@ -66,6 +66,13 @@ class MainActivity : AppCompatActivity() {
             val uiStyle by sl.settings.uiStyle.collectAsState("main")
             val style = UiStyle.fromKey(uiStyle)
             val glassOn = liquidGlass
+            val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            val darkBars = when (mode) { "dark", "amoled" -> true; "light" -> false; else -> systemDark }
+            SideEffect {
+                val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !darkBars
+                controller.isAppearanceLightNavigationBars = !darkBars
+            }
             VaultXTheme(mode, liquidGlass, style) {
                 LiquidGlassBackdrop(enabled = glassOn) {
                 Surface(Modifier.fillMaxSize(), color = if (glassOn) Color.Transparent else MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
@@ -139,13 +146,13 @@ fun CrashReportDialog() {
 @Composable
 fun LockScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        com.dparadox.vaultx.ui.components.VxLogoMark(size = 72.dp)
-        Spacer(Modifier.height(16.dp))
-        Text("🔒", style = MaterialTheme.typography.displayLarge)
-        Spacer(Modifier.height(12.dp))
-        Text("Vault X is locked", style = MaterialTheme.typography.titleLarge)
+        com.dparadox.vaultx.ui.components.VxLogoMark(size = 88.dp)
         Spacer(Modifier.height(20.dp))
-        Button(onClick = onUnlock) { Text("Unlock") }
+        Text("Vault X is locked", style = MaterialTheme.typography.titleLarge)
+        Spacer(Modifier.height(8.dp))
+        Text("Your files stay protected until you unlock.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onUnlock, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Unlock") }
     }
 }
 
@@ -167,6 +174,8 @@ fun PermissionGate(content: @Composable () -> Unit) {
     LaunchedEffect(Unit) { if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS) }
 
     if (ok) content() else Column(Modifier.fillMaxSize().padding(32.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        com.dparadox.vaultx.ui.components.VxLogoMark(size = 80.dp)
+        Spacer(Modifier.height(20.dp))
         Text("Vault X needs all-files access", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(8.dp))
         Text("It is a file manager, so it must be able to see your storage.", textAlign = TextAlign.Center)
@@ -175,6 +184,6 @@ fun PermissionGate(content: @Composable () -> Unit) {
             if (Build.VERSION.SDK_INT >= 30) {
                 ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}")))
             } else legacy.launch(arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE))
-        }) { Text("Grant access") }
+        }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Grant access") }
     }
 }

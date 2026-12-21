@@ -188,7 +188,7 @@ fun Modifier.heroCardSurface(shape: Shape): Modifier = composed {
             dark -> listOf(Color(0xFF9E2A5C), Color(0xFF6E2447), Color(0xFF472A3C))
             else -> listOf(Color(0xFFFFD9E8), Color(0xFFFFE7D6), Color(0xFFFFF0F5))
         }
-        UiStyle.MAIN -> listOf(VxColor.Primary, VxColor.HeroMid, VxColor.Violet)
+        UiStyle.MAIN -> listOf(VxColor.Navy2, Color(0xFF0B5563), VxColor.Teal)
     }
     val rim = when (style) {
         UiStyle.PURPLE_DARK -> if (dark) Color(0xFFCDBDFF).copy(alpha = 0.45f) else Color(0xFF6B4FD8).copy(alpha = 0.30f)

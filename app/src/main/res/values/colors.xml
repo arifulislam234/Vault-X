@@ -1,5 +1,9 @@
 <resources>
-    <color name="ic_bg">#070A12</color>
-    <color name="vx_blue">#2F7BFF</color>
-    <color name="vx_ink">#070A12</color>
+    <color name="ic_bg">#061226</color>
+    <color name="vx_blue">#1F5EFF</color>
+    <color name="vx_ink">#061226</color>
+    <color name="vx_navy">#0A2A40</color>
+    <color name="vx_teal">#14B8A6</color>
+    <color name="vx_emerald">#10B981</color>
+    <color name="vx_gold">#F5C542</color>
 </resources>

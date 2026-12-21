@@ -70,9 +70,9 @@ fun VxLogoMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
             else -> LogoColors(listOf(Color(0xFFFFE3EE), Color(0xFFFFC7DC)), listOf(Color(0xFFE91E7A), Color(0xFFB30F5C)), listOf(Color(0xFFFF8A3D), Color(0xFFE05E00)), Color(0xFFE91E7A))
         }
         UiStyle.MAIN -> when {
-            amoled -> LogoColors(listOf(Color(0xFF000000), Color(0xFF0A0C12)), listOf(VxColor.PrimaryGlow, VxColor.Primary), listOf(Color.White, Color(0xFFC9D6FF)), VxColor.Primary)
-            dark -> LogoColors(listOf(Color(0xFF141A2E), Color(0xFF0A0C12)), listOf(VxColor.PrimaryGlow, VxColor.Primary), listOf(Color.White, Color(0xFFC9D6FF)), VxColor.PrimaryGlow)
-            else -> LogoColors(listOf(Color(0xFF1A2138), Color(0xFF0A0C12)), listOf(VxColor.PrimaryGlow, VxColor.Primary), listOf(Color.White, Color(0xFFC9D6FF)), VxColor.Primary)
+            amoled -> LogoColors(listOf(Color(0xFF000000), VxColor.Navy), listOf(VxColor.Teal, VxColor.Emerald), listOf(Color.White, Color(0xFFD7F5EE)), VxColor.Teal)
+            dark -> LogoColors(listOf(VxColor.Navy2, VxColor.Navy), listOf(VxColor.Teal, VxColor.Emerald), listOf(Color.White, Color(0xFFD7F5EE)), VxColor.Teal)
+            else -> LogoColors(listOf(VxColor.Navy2, VxColor.Navy), listOf(VxColor.Teal, VxColor.Emerald), listOf(Color.White, Color(0xFFD7F5EE)), VxColor.Teal)
         }
     }
     val radius = size * 0.30f
@@ -84,21 +84,40 @@ fun VxLogoMark(size: Dp = 40.dp, modifier: Modifier = Modifier) {
             .border(1.dp, rim.copy(alpha = 0.55f), RoundedCornerShape(radius)),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(Modifier.size(size * 0.48f)) {
-            val stroke = this.size.minDimension * 0.22f
-            drawLine(
+        // Vault-door wheel matching the launcher icon: ring, X spokes, gold hub + keyhole.
+        Canvas(Modifier.size(size * 0.72f)) {
+            val c = Offset(this.size.width / 2f, this.size.height / 2f)
+            val radius = this.size.minDimension / 2f
+            val ringW = radius * 0.20f
+            drawCircle(
                 brush = Brush.linearGradient(mainStroke),
-                start = Offset(0f, 0f),
-                end = Offset(this.size.width, this.size.height),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
+                radius = radius - ringW / 2f,
+                center = c,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(width = ringW)
             )
+            val spokeW = radius * 0.13f
+            val inner = radius - ringW
+            listOf(45f, 135f, 225f, 315f).forEach { deg ->
+                val rad = Math.toRadians(deg.toDouble())
+                val end = Offset(
+                    c.x + (kotlin.math.cos(rad) * inner).toFloat(),
+                    c.y + (kotlin.math.sin(rad) * inner).toFloat()
+                )
+                drawLine(
+                    brush = Brush.linearGradient(crossStroke),
+                    start = c, end = end, strokeWidth = spokeW, cap = StrokeCap.Round
+                )
+                drawCircle(color = VxColor.Gold, radius = radius * 0.075f, center = end)
+            }
+            val hub = radius * 0.30f
+            drawCircle(color = VxColor.Gold, radius = hub, center = c)
+            // Keyhole
+            drawCircle(color = VxColor.Navy, radius = hub * 0.42f, center = Offset(c.x, c.y - hub * 0.28f))
             drawLine(
-                brush = Brush.linearGradient(crossStroke),
-                start = Offset(this.size.width, 0f),
-                end = Offset(0f, this.size.height),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
+                color = VxColor.Navy,
+                start = Offset(c.x, c.y - hub * 0.1f),
+                end = Offset(c.x, c.y + hub * 0.62f),
+                strokeWidth = hub * 0.72f, cap = StrokeCap.Round
             )
         }
     }
@@ -721,5 +740,19 @@ fun VxSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
         MarinToggle(checked, onCheckedChange)
     } else {
         Switch(checked, onCheckedChange)
+    }
+}
+
+/** Centered loading state: spinner + label, for screens waiting on IO. */
+@Composable
+fun VxLoadingState(label: String = "Loading…", modifier: Modifier = Modifier) {
+    Column(
+        modifier.fillMaxWidth().padding(VxSpace.xxxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, strokeWidth = 3.dp)
+        Spacer(Modifier.height(VxSpace.lg))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

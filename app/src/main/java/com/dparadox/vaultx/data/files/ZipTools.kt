@@ -264,12 +264,12 @@ object ZipTools {
         val newPath = if (parent.isEmpty()) newName else "$parent/$newName"
         val exists = list(zip).any { matches(it.name, newPath) }
         require(!exists) { "\"$newName\" already exists here" }
-        rewrite(zip, { false }) { name -> if (matches(name, path)) newPath + name.removePrefix(path) else null }
+        rewrite(zip, { false }, rename = { name -> if (matches(name, path)) newPath + name.removePrefix(path) else null })
     }
 
     /** Removes the selected files/folders from the zip (backup .bak is kept). */
     fun remove(zip: File, selected: Collection<String>) {
-        rewrite(zip, { name -> selected.any { matches(name, it) } }) { null }
+        rewrite(zip, { name -> selected.any { matches(name, it) } }, rename = { null })
     }
 
     private fun checkEntryName(name: String) {

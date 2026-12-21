@@ -166,97 +166,6 @@ fun PdfScreen(path: String, nav: NavController) {
         zoomTo(newScale, c)
     }
 
-    toolMessage?.let { msg ->
-        AlertDialog(
-            onDismissRequest = { toolMessage = null },
-            title = { Text(displayName) },
-            text = { Text(msg) },
-            confirmButton = { TextButton({ toolMessage = null }) { Text("OK") } }
-        )
-    }
-    pendingEncoding?.let { enc ->
-        AlertDialog(
-            onDismissRequest = { pendingEncoding = null },
-            title = { Text("Reload as $enc?") },
-            text = { Text("Unsaved changes will be lost when the file is re-read as $enc.") },
-            confirmButton = {
-                TextButton({ pendingEncoding = null; onReloadEncoding?.invoke(enc) }) {
-                    Text("Reload")
-                }
-            },
-            dismissButton = { TextButton({ pendingEncoding = null }) { Text("Cancel") } }
-        )
-    }
-    if (showXmlTree) {
-        val check = remember(text) { checkXml(text) }
-        AlertDialog(
-            onDismissRequest = { showXmlTree = false },
-            title = { Text("XML tree") },
-            text = {
-                Column {
-                    if (check.error != null) Text(
-                        "Structure error on line ${check.errorLine}: ${check.error}",
-                        color = scheme.error,
-                        style = MaterialTheme.typography.bodySmall)
-                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(check.nodes, key = { it.offset }) { node ->
-                            Text(
-                                "  ".repeat(node.depth) + "<" + node.tag + ">" +
-                                    (if (node.label.isNotEmpty()) "  " + node.label else "") +
-                                    "   :" + node.line,
-                                fontFamily = FontFamily.Monospace,
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.fillMaxWidth()
-                                    .clickable { showXmlTree = false; jumpTo(node.offset, 0) }
-                                    .padding(vertical = 3.dp)
-                            )
-                        }
-                    }
-                    Text("Tap an element to jump to it.",
-                        style = MaterialTheme.typography.labelSmall)
-                }
-            },
-            confirmButton = { TextButton({ showXmlTree = false }) { Text("Close") } }
-        )
-    }
-    if (showManifest) {
-        val hints = remember(text) { manifestHints(text) }
-        AlertDialog(
-            onDismissRequest = { showManifest = false },
-            title = { Text("Manifest hints") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    hints.forEach { h ->
-                        Text("• $h", style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(vertical = 2.dp))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text("Insert at cursor:", style = MaterialTheme.typography.labelLarge)
-                    TextButton({
-                        val snippet = "<uses-permission android:name=\"android.permission.INTERNET\" />\n"
-                        applyEdit(
-                            TextFieldValue(
-                                text.replaceRange(cursor, cursor, snippet),
-                                androidx.compose.ui.text.TextRange(cursor + snippet.length)),
-                            forceUndo = true)
-                        showManifest = false
-                    }) { Text("uses-permission (INTERNET)") }
-                    TextButton({
-                        val snippet = "<activity\n    android:name=\".MainActivity\"\n" +
-                            "    android:exported=\"true\" />\n"
-                        applyEdit(
-                            TextFieldValue(
-                                text.replaceRange(cursor, cursor, snippet),
-                                androidx.compose.ui.text.TextRange(cursor + snippet.length)),
-                            forceUndo = true)
-                        showManifest = false
-                    }) { Text("activity (exported)") }
-                }
-            },
-            confirmButton = { TextButton({ showManifest = false }) { Text("Close") } }
-        )
-    }
 
 
     Column(Modifier.fillMaxSize()) {
@@ -2698,6 +2607,98 @@ private fun EditorScreenInternal(
 
     var confirmExit by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(handleBack && dirty) { confirmExit = true }
+
+    toolMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { toolMessage = null },
+            title = { Text(displayName) },
+            text = { Text(msg) },
+            confirmButton = { TextButton({ toolMessage = null }) { Text("OK") } }
+        )
+    }
+    pendingEncoding?.let { enc ->
+        AlertDialog(
+            onDismissRequest = { pendingEncoding = null },
+            title = { Text("Reload as $enc?") },
+            text = { Text("Unsaved changes will be lost when the file is re-read as $enc.") },
+            confirmButton = {
+                TextButton({ pendingEncoding = null; onReloadEncoding?.invoke(enc) }) {
+                    Text("Reload")
+                }
+            },
+            dismissButton = { TextButton({ pendingEncoding = null }) { Text("Cancel") } }
+        )
+    }
+    if (showXmlTree) {
+        val check = remember(text) { checkXml(text) }
+        AlertDialog(
+            onDismissRequest = { showXmlTree = false },
+            title = { Text("XML tree") },
+            text = {
+                Column {
+                    if (check.error != null) Text(
+                        "Structure error on line ${check.errorLine}: ${check.error}",
+                        color = scheme.error,
+                        style = MaterialTheme.typography.bodySmall)
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(check.nodes, key = { it.offset }) { node ->
+                            Text(
+                                "  ".repeat(node.depth) + "<" + node.tag + ">" +
+                                    (if (node.label.isNotEmpty()) "  " + node.label else "") +
+                                    "   :" + node.line,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { showXmlTree = false; jumpTo(node.offset, 0) }
+                                    .padding(vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Text("Tap an element to jump to it.",
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            },
+            confirmButton = { TextButton({ showXmlTree = false }) { Text("Close") } }
+        )
+    }
+    if (showManifest) {
+        val hints = remember(text) { manifestHints(text) }
+        AlertDialog(
+            onDismissRequest = { showManifest = false },
+            title = { Text("Manifest hints") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    hints.forEach { h ->
+                        Text("• $h", style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(vertical = 2.dp))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Insert at cursor:", style = MaterialTheme.typography.labelLarge)
+                    TextButton({
+                        val snippet = "<uses-permission android:name=\"android.permission.INTERNET\" />\n"
+                        applyEdit(
+                            TextFieldValue(
+                                text.replaceRange(cursor, cursor, snippet),
+                                androidx.compose.ui.text.TextRange(cursor + snippet.length)),
+                            forceUndo = true)
+                        showManifest = false
+                    }) { Text("uses-permission (INTERNET)") }
+                    TextButton({
+                        val snippet = "<activity\n    android:name=\".MainActivity\"\n" +
+                            "    android:exported=\"true\" />\n"
+                        applyEdit(
+                            TextFieldValue(
+                                text.replaceRange(cursor, cursor, snippet),
+                                androidx.compose.ui.text.TextRange(cursor + snippet.length)),
+                            forceUndo = true)
+                        showManifest = false
+                    }) { Text("activity (exported)") }
+                }
+            },
+            confirmButton = { TextButton({ showManifest = false }) { Text("Close") } }
+        )
+    }
     if (confirmExit) AlertDialog(
         onDismissRequest = { confirmExit = false },
         title = { Text("Save changes?") },

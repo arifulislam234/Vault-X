@@ -47,7 +47,8 @@ private fun encPath(s: String): String = Base64.encodeToString(
  * rebuild-from-folder + re-sign.
  *
  * Honest label, also shown on screen: repack + sign; not full apktool —
- * resources are not recompiled, smali is read-only listing. The decoded
+ * resources are not recompiled. Smali is real (baksmali/smali screen).
+ * The decoded
  * manifest text is for reading; rebuild packs the original binary manifest.
  */
 @Composable
@@ -169,8 +170,8 @@ fun ApkToolScreen(path: String, nav: NavController) {
                         Icon(Icons.Rounded.Info, null, Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Repack + sign; not full apktool — resources are not recompiled, " +
-                                "smali is read-only listing.\n" +
+                            "Repack + sign; not full apktool — resources are not recompiled. " +
+                                "Smali is real: disassemble, edit, assemble, rebuild.\n" +
                                 "Decode extracts the APK and writes a readable AndroidManifest.xml " +
                                 "(original binary kept beside it). Rebuild packs that binary manifest, " +
                                 "so edits to the decoded text are not applied; raw files such as " +
@@ -253,6 +254,16 @@ fun ApkToolScreen(path: String, nav: NavController) {
                         Spacer(Modifier.width(6.dp))
                         Text("Resource strings", maxLines = 1)
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = { nav.navigate("smali/" + encPath(path)) },
+                    enabled = busy == null && info != null && info.dexFiles.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Code, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Smali: disassemble / edit / assemble / rebuild", maxLines = 1)
                 }
                 if (info != null && info.dexFiles.isEmpty()) {
                     Spacer(Modifier.height(4.dp))

@@ -26,7 +26,7 @@ object FileOps {
     private val img = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic")
     private val vid = setOf("mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v", "ts")
     private val aud = setOf("mp3", "m4a", "aac", "wav", "ogg", "flac", "opus")
-    private val txt = setOf("txt", "html", "htm", "css", "js", "json", "xml", "yaml", "yml", "md", "py", "vtt", "srt", "log", "sh", "kt", "java", "csv", "ini", "conf")
+    private val txt = setOf("txt", "html", "htm", "css", "js", "json", "xml", "yaml", "yml", "md", "py", "vtt", "srt", "log", "sh", "kt", "java", "csv", "ini", "conf", "smali")
     private val arc = setOf("zip", "7z", "tar", "gz", "tgz")
 
     fun kind(f: File): FileKind {

@@ -206,6 +206,7 @@ fun AppRoot() {
         composable("compare") { FileCompareScreen(nav) }
         composable("arsc/{p}", arg) { ArscViewerScreen(Nav.dec(it.arguments?.getString("p")), nav) }
         composable("apktool/{p}", arg) { ApkToolScreen(Nav.dec(it.arguments?.getString("p")), nav) }
+        composable("smali/{p}", arg) { SmaliScreen(Nav.dec(it.arguments?.getString("p")), nav) }
     }
 }
 

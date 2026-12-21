@@ -133,6 +133,11 @@ dependencies {
     implementation("com.android.tools.build:apksig:8.5.2")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.78.1")
 
+    // Real smali disassembly/assembly: Google's maintained fork of JesusFreke's
+    // smali/baksmali (BSD-3-Clause / Apache-2.0), from Google Maven.
+    implementation("com.android.tools.smali:smali:3.0.3")
+    implementation("com.android.tools.smali:smali-baksmali:3.0.3")
+
     implementation("org.apache.commons:commons-compress:1.26.2")
     implementation("org.tukaani:xz:1.9")
 }

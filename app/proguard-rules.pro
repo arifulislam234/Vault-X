@@ -83,3 +83,9 @@
 -keep class org.bouncycastle.** { *; }
 -dontwarn com.reandroid.**
 -dontwarn com.android.apksig.**
+
+# smali / baksmali (ANTLR-generated parser, dexlib2)
+-keep class com.android.tools.smali.** { *; }
+-keep class org.antlr.** { *; }
+-dontwarn com.android.tools.smali.**
+-dontwarn org.antlr.**

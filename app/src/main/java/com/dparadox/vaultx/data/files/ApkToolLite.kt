@@ -95,7 +95,8 @@ data class ApkRebuildReport(
  *   AndroidManifest.xml using the existing [ApkContents.decodeManifest] helper.
  *   The original binary manifest is kept beside it as AndroidManifest.binary.xml.
  * - res/*.xml files stay binary, resources.arsc is copied as-is, and classes*.dex
- *   are copied as-is. There is no smali disassembly and no resource recompiling.
+ *   are copied as-is by decode; real smali disassembly/assembly lives in
+ *   [SmaliTools]. There is no resource recompiling.
  * - Rebuild repacks the folder into an APK (resources.arsc and .so files stored
  *   uncompressed and aligned, everything else deflated), drops the old signature
  *   entries, and puts the ORIGINAL binary manifest back — edits to the decoded
@@ -482,7 +483,7 @@ object ApkToolLite {
         if (!hasArsc) notes += "No resources.arsc entry."
         notes += "res/*.xml files are still binary XML and resources.arsc is unmodified: " +
             "resources are not decompiled or recompiled (not full apktool)."
-        notes += "classes*.dex are copied byte-for-byte; there is no smali output."
+        notes += "classes*.dex are copied byte-for-byte; use the Smali screen to disassemble/edit/assemble."
 
         val readme = File(outDir, README_NAME)
         if (!readme.exists()) {
@@ -526,7 +527,8 @@ object ApkToolLite {
           text are NOT applied to a rebuilt APK.
         - res/*.xml files are still binary XML. resources.arsc is the
           original compiled table. Resources are not recompiled.
-        - classes*.dex files are copied byte-for-byte. There is no smali.
+        - classes*.dex files are copied byte-for-byte here. Real smali
+          disassembly/editing/assembly is in the Smali screen (Download/VaultX_Smali).
         - assets/, lib/ and other raw files ARE packed byte-for-byte on
           rebuild, so editing those does change the rebuilt APK.
         - Rebuild drops old META-INF signature entries and this README,
@@ -612,7 +614,8 @@ object ApkToolLite {
         for (file in allFiles) {
             val rel = file.relativeTo(folder).path.replace(File.separatorChar, '/')
             when {
-                rel == README_NAME || rel == BINARY_MANIFEST || rel == DECODED_MANIFEST_ALT -> {
+                rel == README_NAME || rel == BINARY_MANIFEST || rel == DECODED_MANIFEST_ALT ||
+                    rel.startsWith("smali/") || rel.startsWith("smali_classes") -> {
                     if (skippedOther.size < SKIPPED_CAP) skippedOther += rel
                 }
                 isSignatureEntry(rel) -> skippedSignatureEntries++
@@ -750,8 +753,8 @@ object ApkToolLite {
 
         notes += "resources.arsc and .so files stored uncompressed and aligned " +
             "(4 B / 16 KiB); other entries deflated."
-        notes += "Resources were not recompiled and there is no smali step: this is " +
-            "repack + sign, not full apktool."
+        notes += "Resources were not recompiled: this is repack + sign, not full apktool. " +
+            "Smali edits go through the Smali screen, which replaces the dex before rebuild."
         onProgress("Rebuild finished: ${outApk.name}")
         return ApkRebuildReport(
             folder = folder,

@@ -29,9 +29,9 @@ import java.io.File
 private const val DEX_LIST_CAP = 1000
 
 /**
- * Read-only DEX class browser (MT Manager style): classes, strings and methods
- * of a .dex file, or of a classes*.dex entry inside an .apk. This is a class
- * browser only — no smali/bytecode decoding, and nothing is modified.
+ * DEX class browser (MT Manager style): classes, strings and methods
+ * of a .dex file, or of a classes*.dex entry inside an .apk. The Smali
+ * button opens the real baksmali/smali flow (disassemble, edit, assemble).
  */
 @Composable
 fun DexViewerScreen(path: String, nav: NavController) {
@@ -71,7 +71,7 @@ fun DexViewerScreen(path: String, nav: NavController) {
                     Column {
                         Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "DEX viewer • read-only class browser, not full smali",
+                            "DEX viewer • class browser + smali",
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
@@ -79,6 +79,20 @@ fun DexViewerScreen(path: String, nav: NavController) {
                 },
                 navigationIcon = {
                     IconButton({ nav.popBackStack() }) { Icon(Icons.Rounded.ArrowBack, "Back") }
+                },
+                actions = {
+                    TextButton({
+                        val enc = android.util.Base64.encodeToString(
+                            path.toByteArray(),
+                            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or
+                                android.util.Base64.NO_PADDING
+                        )
+                        nav.navigate("smali/" + enc)
+                    }) {
+                        Icon(Icons.Rounded.Code, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Smali")
+                    }
                 }
             )
         }
@@ -254,7 +268,7 @@ fun DexViewerScreen(path: String, nav: NavController) {
                             }
                             Spacer(Modifier.height(12.dp))
                             Text(
-                                "Read-only class browser, not full smali — bytecode is not decoded.",
+                                "Class browser only here — use the Smali button for real bytecode.",
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
